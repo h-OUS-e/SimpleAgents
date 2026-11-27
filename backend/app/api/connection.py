@@ -1,6 +1,7 @@
 """Serve one connection: read its client events and send it server events."""
 
 import asyncio
+import weakref
 from collections.abc import Callable
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -40,7 +41,9 @@ class Connection:
 		self._run_registry = run_registry
 		self._get_graph_definition = get_graph_definition
 		self._unsent_server_events: asyncio.Queue[str] = asyncio.Queue()
-		self._followed_runs: set[Run] = set()
+
+		# Reference followed runs weakly, so only the run registry decides how long a run is kept
+		self._followed_runs: weakref.WeakSet[Run] = weakref.WeakSet()
 
 	# Serve the connection until the frontend closes it
 	async def serve(self) -> None:

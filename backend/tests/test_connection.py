@@ -1,6 +1,9 @@
 """Run the article graph through a real connection, with fake models in place of real ones."""
 
+import gc
 import json
+import time
+import weakref
 from typing import Any
 
 import pytest
@@ -259,6 +262,57 @@ def test_a_new_connection_replays_the_events_it_missed(writer_model: FakeChatMod
 # ------------------------------------------------------------------
 # Errors
 # ------------------------------------------------------------------
+
+
+def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
+	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
+):
+	monkeypatch.setattr("app.api.runs.MAX_RUNS_IN_PROGRESS", 1)
+	planner_model = create_planner_model(piece_delay_seconds=0.02)
+
+	with create_client(planner_model, writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket, run_id="run-1")
+			create_run(websocket, run_id="run-2")
+			first_run_events = receive_run_events(websocket)
+
+			# A run can start again once the first run has finished
+			create_run(websocket, run_id="run-3")
+			third_run_events = receive_run_events(websocket)
+
+	connection_errors = events_of_type(first_run_events, "connection-error")
+	assert len(connection_errors) == 1
+	assert connection_errors[0]["run_id"] == "run-2"
+	assert "already has 1 runs in progress" in connection_errors[0]["data"]["error_message"]
+	assert first_run_events[-1]["data"]["run_status"] == "completed"
+	assert third_run_events[-1]["data"]["run_status"] == "completed"
+
+
+def test_an_open_connection_does_not_keep_a_dropped_run(
+	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
+):
+	monkeypatch.setattr("app.api.runs.FINISHED_RUN_RETENTION_SECONDS", 0)
+
+	planner_model = create_planner_model(piece_delay_seconds=0.02)
+
+	with create_client(planner_model, writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+
+			# Reference the run weakly once its first run event shows it has started
+			assert websocket.receive_json()["type"] == "run-start"
+			run_registry = client.app.state.run_registry
+			followed_run = weakref.ref(run_registry.get_run("run-1"))
+			receive_run_events(websocket)
+
+			# Wait for the run registry to drop the finished run while the connection stays open
+			drop_deadline = time.monotonic() + 2
+			while run_registry.get_run("run-1") is not None and time.monotonic() < drop_deadline:
+				time.sleep(0.01)
+			gc.collect()
+
+			assert run_registry.get_run("run-1") is None
+			assert followed_run() is None
 
 
 def test_malformed_structured_output_ends_the_run_with_an_error(writer_model: FakeChatModel):

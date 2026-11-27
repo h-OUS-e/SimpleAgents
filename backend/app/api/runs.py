@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.adapters.graph_event_adapter import GraphEventAdapter
-from app.config import FINISHED_RUN_RETENTION_SECONDS
+from app.config import FINISHED_RUN_RETENTION_SECONDS, MAX_RUNS_IN_PROGRESS
 from app.events import (
 	RunErrorData,
 	RunEvent,
@@ -147,9 +147,16 @@ class RunRegistry:
 		thread_id: str,
 		graph_input: dict[str, Any],
 	) -> Run:
+		# Refuse a run_id that an existing run already has
 		if run_id in self._runs:
 			raise ValueError(f"run_id '{run_id}' is already in use")
 
+		# Refuse a run that would exceed the number of runs allowed in progress
+		in_progress_run_count = sum(not run.is_finished for run in self._runs.values())
+		if in_progress_run_count >= MAX_RUNS_IN_PROGRESS:
+			raise ValueError(f"the server already has {MAX_RUNS_IN_PROGRESS} runs in progress")
+
+		# Start the run and schedule it to be dropped once it has finished
 		run = Run(run_id, graph_definition, thread_id, graph_input)
 		run.on_finished(lambda: self._drop_run_later(run_id))
 		self._runs[run_id] = run

@@ -18,5 +18,8 @@ AGENT_MODELS: dict[str, str] = {
 # Choose where checkpoints are kept: "memory" loses them when the server restarts
 CHECKPOINTER = "memory"
 
+# Refuse to start a run while this many runs are already in progress
+MAX_RUNS_IN_PROGRESS = 100
+
 # Keep the run events of a finished run this long, so a reconnecting frontend can replay them
 FINISHED_RUN_RETENTION_SECONDS = 300

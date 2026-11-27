@@ -1,6 +1,6 @@
 """Create the FastAPI application."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -17,7 +17,7 @@ load_dotenv()
 
 # Cancel runs that are still in progress when the server stops
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
 	yield
 	application.state.run_registry.cancel_all_runs()
 
