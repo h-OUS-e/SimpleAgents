@@ -31,6 +31,15 @@ uv run pytest
 
 The tests run whole graphs through a real WebSocket connection against a fake chat model, so they make no model calls.
 
+## Run one node
+
+```
+cd backend
+uv run python -m scripts.run_node article planner
+```
+
+This runs the node without the rest of its graph and prints the state update it returns. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model, so it needs the API key and spends tokens.
+
 ## How it fits together
 
 ```
@@ -59,6 +68,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 1. Create `backend/app/graphs/<graph_name>/` with `graph.py`, `state.py`, `nodes.py`, and one folder per agent under `agents/`.
 2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`.
 3. Add the graph to `backend/app/graphs/registry.py`.
+4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
 
 The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`.
 

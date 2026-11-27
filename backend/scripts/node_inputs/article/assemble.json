@@ -1,0 +1,19 @@
+{
+	"outline": {
+		"title": "How Honeybees Choose a New Home",
+		"sections": [
+			{
+				"heading": "Why a colony swarms",
+				"key_points": ["The hive runs out of room", "The old queen leaves with half the colony"]
+			},
+			{
+				"heading": "How scouts report a site",
+				"key_points": ["Scouts search for cavities", "Better sites get longer dances"]
+			}
+		]
+	},
+	"section_texts": {
+		"0": "A colony swarms when its hive runs out of room.",
+		"1": "Scouts report each cavity they find with a waggle dance."
+	}
+}
