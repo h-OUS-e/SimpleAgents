@@ -22,6 +22,19 @@ npm run dev
 
 Open http://localhost:5173. Models are chosen in `backend/app/config.py`.
 
+## Run on a ChatGPT login
+
+A model named with the `openai_codex` provider runs on your ChatGPT plan and needs no API key. Sign in once:
+
+```
+cd backend
+uv run python -m scripts.login_chatgpt
+```
+
+Then name the model in `backend/app/config.py`, for example `openai_codex:gpt-6.2-sol`. Each agent is configured separately, so some can run on the login while others keep an API key model.
+
+The login goes through `_ChatOpenAICodex`, a private class of `langchain-openai` that is experimental and unofficial. It can change in any release, and it is meant for your own account only. Claude models have no such class and always need the API key.
+
 ## Test it
 
 ```
@@ -38,7 +51,7 @@ cd backend
 uv run python -m scripts.run_node article planner
 ```
 
-This runs the node without the rest of its graph and prints the state update it returns. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model, so it needs the API key and spends tokens.
+This runs the node without the rest of its graph. It prints each run event as it arrives, as the JSON text the frontend would receive, and then the graph state after the node. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model, so it needs the API key or ChatGPT login of that model and spends tokens.
 
 ## How it fits together
 

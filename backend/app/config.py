@@ -4,11 +4,12 @@
 # Models
 # ------------------------------------------------------------------
 
+# Name a model as `provider:model`, where `openai_codex` runs on a ChatGPT login, not an API key
 DEFAULT_MODEL = "anthropic:claude-sonnet-5-5"
 
 # Name the model of any agent that should not use the default, keyed by `graph_name.agent_name`
 AGENT_MODELS: dict[str, str] = {
-	"article.writer": "anthropic:claude-haiku-5-5",
+	"article.writer": "openai_codex:gpt-6.2-sol",
 }
 
 # ------------------------------------------------------------------

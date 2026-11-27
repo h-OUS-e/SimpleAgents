@@ -6,6 +6,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "langchain>=1.5.2",
     "langchain-anthropic>=1.7.13",
+    "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
@@ -33,6 +34,6 @@ ignore = ["W191", "E101"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests/automated"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
