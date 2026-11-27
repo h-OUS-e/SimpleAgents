@@ -1,8 +1,10 @@
-"""Run one node of a graph alone and print the state update it returns.
+"""Run one node of a graph alone, printing its run events and then the state after it.
 
 Run from the `backend/` folder with `uv run python -m scripts.run_node article planner`.
 The node input is read from `scripts/node_inputs/<graph_name>/<node_name>.json` unless
 `--node-input-path` names another file. An agent node calls its real model.
+
+Each run event is printed as it arrives, as the JSON text a connection would send.
 """
 
 import argparse
@@ -17,13 +19,18 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import TypeAdapter
 
+from app.adapters.graph_event_adapter import GraphEventAdapter
+from app.events import build_run_event
 from app.graphs.registry import UnknownGraphError, get_graph_definition
 from app.graphs.run_context import RunContext
 
 NODE_INPUTS_PATH = Path(__file__).resolve().parent / "node_inputs"
 
+# Names the run in every printed run event, since no client event supplies a run id here
+RUN_ID = "run_node"
 
-# Build a graph holding only this node, so the node receives a runtime as it does in a run
+
+# Build a graph holding only this node, compiled with the stream transformers of its graph
 def build_node_graph(graph: CompiledStateGraph, node_name: str) -> CompiledStateGraph:
 	graph_builder = graph.builder
 	node_spec = graph_builder.nodes[node_name]
@@ -37,7 +44,7 @@ def build_node_graph(graph: CompiledStateGraph, node_name: str) -> CompiledState
 	node_graph_builder.add_edge(START, node_name)
 	node_graph_builder.add_edge(node_name, END)
 
-	return node_graph_builder.compile()
+	return node_graph_builder.compile(transformers=graph.stream_transformers)
 
 
 # Read the node input from its JSON file, converted to the types of the node input schema
@@ -46,11 +53,27 @@ def read_node_input(node_input_path: Path, node_input_schema: type[Any]) -> Any:
 	return TypeAdapter(node_input_schema).validate_python(node_input)
 
 
-# Run the node once on the node input and return the state update of the node
+# Run the node once, print each run event as it arrives, and return the state after the node
 async def run_node(graph: CompiledStateGraph, node_name: str, node_input: Any) -> dict[str, Any]:
 	node_graph = build_node_graph(graph, node_name)
-	node_updates = await node_graph.ainvoke(node_input, context=RunContext(), stream_mode="updates")
-	return node_updates[0][node_name]
+	graph_event_adapter = GraphEventAdapter()
+	sequence = 0
+
+	# Stream the graph events of the node the way a run streams those of its graph
+	graph_event_stream = await node_graph.astream_events(
+		node_input, version="v3", context=RunContext()
+	)
+
+	# Adapt each graph event and print the run events as the JSON text a connection sends
+	async with graph_event_stream:
+		async for graph_event in graph_event_stream:
+			for run_event_data in graph_event_adapter.adapt(graph_event):
+				sequence += 1
+				run_event = build_run_event(RUN_ID, sequence, run_event_data)
+				print(run_event.model_dump_json(), flush=True)
+		final_state = await graph_event_stream.output()
+
+	return final_state
 
 
 # Read the graph name, the node name, and the optional node input path from the command line
@@ -93,5 +116,5 @@ if __name__ == "__main__":
 
 	# Print model text as UTF-8 even when the output is sent to a file
 	sys.stdout.reconfigure(encoding="utf-8")
-	node_update = asyncio.run(run_node(graph, arguments.node_name, node_input))
-	print(json.dumps(node_update, indent="  ", ensure_ascii=False, default=str))
+	final_state = asyncio.run(run_node(graph, arguments.node_name, node_input))
+	print(json.dumps(final_state, indent="  ", ensure_ascii=False, default=str))
