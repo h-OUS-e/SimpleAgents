@@ -58,6 +58,7 @@
 # Repo
 - Frontend is inside frontend/ dir
 - Local server is inside backend/ dir
+- When adding or changing a graph, follow "Add a graph" in README.md.
 
 
 # Grilling sessions

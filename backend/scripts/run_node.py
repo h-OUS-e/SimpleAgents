@@ -94,4 +94,4 @@ if __name__ == "__main__":
 	# Print model text as UTF-8 even when the output is sent to a file
 	sys.stdout.reconfigure(encoding="utf-8")
 	node_update = asyncio.run(run_node(graph, arguments.node_name, node_input))
-	print(json.dumps(node_update, indent="\t", ensure_ascii=False, default=str))
+	print(json.dumps(node_update, indent="  ", ensure_ascii=False, default=str))
