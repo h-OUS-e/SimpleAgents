@@ -111,3 +111,13 @@ _Avoid_: Parser event, raw field event
 **Field event**:
 A server event that is one of `field-start`, `field-delta`, or `field-finish`, marking where a field is in its generation.
 _Avoid_: Field message, field update
+
+### Tests
+
+**Automated test**:
+A pytest test that checks one behavior with its own assertions, calls no real model, and is conducted on every change.
+_Avoid_: Unit test, check, spec
+
+**Test record**:
+The folder kept from a test conducted once on a known date, holding what the test was for, the files that conducted it, its outputs, and what was concluded.
+_Avoid_: Experiment, test run, test log, report

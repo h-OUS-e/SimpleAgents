@@ -6,7 +6,7 @@
 - If multiple components start sharing same strucutre, offer to extract general structure as a parent component.
 - Keep instructions minimal in AGENTS.md and vocabulary in CONTEXT.md
 - Add docs only for decisions or findings that would be costly to reconstruct.
-- Remove any testing files after you are done testing to avoid cluterring the repo.
+- Remove any testing files after you are done testing to avoid cluterring the repo. Files kept in a test record stay.
 - Read CONTEXT.md. Push against me if a naming doesn't make sense or a code structure might cause trouble down the line.
 - Never take shortcuts to write code. This is professional portfolio and repo that needs to be maintained.
 
@@ -59,6 +59,7 @@
 - Frontend is inside frontend/ dir
 - Local server is inside backend/ dir
 - When adding or changing a graph, follow "Add a graph" in README.md.
+- Before adding, conducting, or recording a test, read backend/tests/AGENTS.md.
 
 
 # Grilling sessions

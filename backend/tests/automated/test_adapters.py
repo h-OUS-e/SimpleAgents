@@ -22,7 +22,7 @@ from app.streaming.field_parser import ParsedFieldDelta, ParsedFieldFinish, Pars
 from app.streaming.field_transformer import StructuredOutputPayload
 from app.streaming.task_identity import TaskIdentity
 from app.streaming.task_transformer import TaskPayload
-from tests.fake_chat_model import FakeChatModel
+from tests.automated.fake_chat_model import FakeChatModel
 
 MESSAGE_METADATA = {
 	"run_id": "model-run-1",

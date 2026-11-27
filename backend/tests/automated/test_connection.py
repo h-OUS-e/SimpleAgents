@@ -15,7 +15,7 @@ from app.graphs.article.graph import build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import UnknownGraphError
 from app.main import create_app
-from tests.fake_chat_model import FakeChatModel
+from tests.automated.fake_chat_model import FakeChatModel
 
 ARTICLE_OUTLINE = {
 	"title": "Rain at night",
