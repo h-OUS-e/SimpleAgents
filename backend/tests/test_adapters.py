@@ -1,0 +1,176 @@
+from typing import Any
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+
+from app.adapters.client_event_adapter import ClientEventError, build_graph_input
+from app.adapters.graph_event_adapter import GraphEventAdapter
+from app.events import (
+	FieldDeltaData,
+	FieldFinishData,
+	FieldStartData,
+	MessageDeltaData,
+	MessageFinishData,
+	MessageStartData,
+	NodeFinishData,
+	NodeStartData,
+	RunCreateData,
+	RunCreateEvent,
+)
+from app.graphs.article.graph import build_article_graph_definition
+from app.streaming.field_parser import ParsedFieldDelta, ParsedFieldFinish, ParsedFieldStart
+from app.streaming.field_transformer import StructuredOutputPayload
+from app.streaming.task_identity import TaskIdentity
+from app.streaming.task_transformer import TaskPayload
+from tests.fake_chat_model import FakeChatModel
+
+MESSAGE_METADATA = {
+	"run_id": "model-run-1",
+	"langgraph_checkpoint_ns": "writer:task-1|model:task-2",
+}
+WRITER_TASK = TaskIdentity(node_name="writer", task_id="task-1")
+
+
+# ------------------------------------------------------------------
+# Helpers
+# ------------------------------------------------------------------
+
+
+def graph_event(method: str, data: Any) -> dict[str, Any]:
+	return {
+		"type": "event",
+		"method": method,
+		"params": {"namespace": [], "timestamp": 0, "data": data},
+	}
+
+
+def message_graph_event(message_event: dict[str, Any]) -> dict[str, Any]:
+	return graph_event("messages", (message_event, MESSAGE_METADATA))
+
+
+def text_delta_graph_event(text: str) -> dict[str, Any]:
+	return message_graph_event(
+		{"event": "content-block-delta", "index": 0, "delta": {"type": "text-delta", "text": text}}
+	)
+
+
+# ------------------------------------------------------------------
+# Graph event adapter
+# ------------------------------------------------------------------
+
+
+def test_message_starts_at_its_first_text_and_finishes_with_the_whole_text():
+	adapter = GraphEventAdapter()
+	message_identity = {"node_name": "writer", "task_id": "task-1", "message_id": "message-1"}
+
+	started = adapter.adapt(
+		message_graph_event({"event": "message-start", "role": "ai", "id": "message-1"})
+	)
+	first_delta = adapter.adapt(text_delta_graph_event("Wet "))
+	second_delta = adapter.adapt(text_delta_graph_event("streets"))
+	finished = adapter.adapt(message_graph_event({"event": "message-finish"}))
+
+	assert started == []
+	assert first_delta == [
+		MessageStartData(**message_identity),
+		MessageDeltaData(**message_identity, message_delta="Wet "),
+	]
+	assert second_delta == [MessageDeltaData(**message_identity, message_delta="streets")]
+	assert finished == [MessageFinishData(**message_identity, message_text="Wet streets")]
+
+
+def test_a_model_call_without_text_produces_no_message_events():
+	adapter = GraphEventAdapter()
+	tool_call_delta = {"type": "tool-call-delta", "args": '{"a": 1}'}
+
+	server_event_data = [
+		*adapter.adapt(message_graph_event({"event": "message-start", "role": "ai", "id": "m"})),
+		*adapter.adapt(
+			message_graph_event(
+				{"event": "content-block-delta", "index": 0, "delta": tool_call_delta}
+			)
+		),
+		*adapter.adapt(message_graph_event({"event": "message-finish"})),
+	]
+
+	assert server_event_data == []
+
+
+def test_parsed_field_events_become_field_event_data():
+	adapter = GraphEventAdapter()
+	parsed_field_events = [
+		ParsedFieldStart(("sections", 0, "heading"), "string"),
+		ParsedFieldDelta(("sections", 0, "heading"), "Wet"),
+		ParsedFieldFinish(("sections", 0, "heading"), "string", "Wet"),
+	]
+
+	server_event_data = [
+		adapter.adapt(
+			graph_event("custom:structured_output", StructuredOutputPayload(WRITER_TASK, parsed))
+		)
+		for parsed in parsed_field_events
+	]
+
+	field_identity = {
+		"node_name": "writer",
+		"task_id": "task-1",
+		"field_path": ["sections", 0, "heading"],
+	}
+	assert server_event_data == [
+		[FieldStartData(**field_identity, field_kind="string")],
+		[FieldDeltaData(**field_identity, field_delta="Wet")],
+		[FieldFinishData(**field_identity, field_kind="string", field_value="Wet")],
+	]
+
+
+def test_root_tasks_become_node_events_and_a_failed_task_becomes_none():
+	adapter = GraphEventAdapter()
+
+	def adapt_task(task_status: str, task_input: dict[str, Any] | None = None) -> list[Any]:
+		task_payload = TaskPayload(WRITER_TASK, task_status, task_input)
+		return adapter.adapt(graph_event("custom:root_tasks", task_payload))
+
+	assert adapt_task("start", {"section_index": 1}) == [
+		NodeStartData(node_name="writer", task_id="task-1", task_input={"section_index": 1})
+	]
+	assert adapt_task("finish") == [NodeFinishData(node_name="writer", task_id="task-1")]
+	assert adapt_task("error") == []
+
+
+def test_other_graph_events_are_dropped():
+	adapter = GraphEventAdapter()
+
+	assert adapter.adapt(graph_event("values", {"topic": "rain"})) == []
+	assert adapter.adapt(graph_event("lifecycle", {"event": "started"})) == []
+
+
+# ------------------------------------------------------------------
+# Client event adapter
+# ------------------------------------------------------------------
+
+
+def create_run_create_event(graph_input: dict[str, Any]) -> RunCreateEvent:
+	return RunCreateEvent(
+		run_id="run-1",
+		data=RunCreateData(graph_name="article", thread_id="thread-1", graph_input=graph_input),
+	)
+
+
+def test_run_create_becomes_graph_input():
+	graph_definition = build_article_graph_definition(
+		FakeChatModel(), FakeChatModel(), InMemorySaver()
+	)
+
+	graph_input = build_graph_input(create_run_create_event({"topic": "rain"}), graph_definition)
+
+	assert graph_input == {"topic": "rain"}
+
+
+@pytest.mark.parametrize("graph_input", [{}, {"topic": ""}, {"topic": 3}])
+def test_invalid_graph_input_raises_a_client_event_error(graph_input: dict[str, Any]):
+	graph_definition = build_article_graph_definition(
+		FakeChatModel(), FakeChatModel(), InMemorySaver()
+	)
+
+	with pytest.raises(ClientEventError):
+		build_graph_input(create_run_create_event(graph_input), graph_definition)

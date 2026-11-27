@@ -1,0 +1,113 @@
+# SimpleAgents
+
+A reusable structure for building multi-agent systems with LangGraph, where agents return structured output that streams to a frontend field by field.
+
+## Language
+
+### Graph
+
+**Graph**:
+The compiled set of nodes and edges that carries one multi-agent task from its input to its final state.
+_Avoid_: Pipeline, workflow, chain
+
+**Node**:
+One step of a graph, either an agent or a plain function.
+_Avoid_: Step, stage
+
+**Task**:
+One execution of a node within a run. A node that runs several times in parallel has one task per copy.
+_Avoid_: Node run, node instance, job
+
+**Agent**:
+A node that runs a model with tools, middleware, and an optional structured output schema.
+_Avoid_: Bot, assistant, worker
+
+**Graph definition**:
+What the backend needs to run a graph without knowing what it does: the graph, the shape of its input, and what it reports when a run ends.
+_Avoid_: Graph config, graph spec
+
+**Middleware**:
+A hook attached to one agent that runs around its model calls or tool calls. A graph has no middleware of its own.
+_Avoid_: Interceptor, plugin, callback
+
+### Run
+
+**Run**:
+One execution of a graph from its input to its final state.
+_Avoid_: Job, execution, invocation
+
+**Thread**:
+One conversation whose checkpoints are kept together, so a later run can continue where an earlier run ended.
+_Avoid_: Session, conversation, chat
+
+**Checkpoint**:
+A saved copy of the graph state taken after a node finishes.
+_Avoid_: Snapshot, save point
+
+**Steer**:
+To send new guidance to a run in progress, which each agent reads before its next model call.
+_Avoid_: Interrupt, redirect, nudge
+
+**Message**:
+One chat message exchanged with a model. Never used for what travels between frontend and backend.
+_Avoid_: Chat entry, turn
+
+### Events
+
+**Connection**:
+The one open link between a browser tab and the backend, which outlives any single run.
+_Avoid_: Socket, session, channel, bridge
+
+**Graph event**:
+An event LangGraph emits while a run is in progress, from any node whether or not it calls a model.
+_Avoid_: LLM event, protocol event, stream event
+
+**Server event**:
+An event the backend sends to the frontend.
+_Avoid_: Adapted event, message, server message
+
+**Run event**:
+A server event that belongs to one run and carries its position in that run's order.
+_Avoid_: Run message, stream event
+
+**Client event**:
+An event the frontend sends to the backend.
+_Avoid_: Message, request, command
+
+**Graph event adapter**:
+The part of the backend that turns graph events into server events.
+_Avoid_: Encoder, handler, serializer
+
+**Client event adapter**:
+The part of the backend that turns client events into graph input.
+_Avoid_: Decoder, handler, parser
+
+### Structured output
+
+**Structured output**:
+The schema-validated object an agent returns instead of free text.
+_Avoid_: Payload, result, response object
+
+**Field**:
+One value inside a structured output at any depth, including a list or object that holds other fields.
+_Avoid_: Key, property, attribute
+
+**Field kind**:
+What sort of value a field holds: string, number, boolean, null, list, or object.
+_Avoid_: Field type, field format
+
+**Field path**:
+The full location of a field inside a structured output, listing every name and list position leading to it.
+_Avoid_: Field name, field key, field address
+
+**Field delta**:
+The newly generated piece of a field value, sent while that field is still being generated.
+_Avoid_: Chunk, token, partial
+
+**Parsed field event**:
+What the field parser emits for a field, before it is tied to the task that produced it.
+_Avoid_: Parser event, raw field event
+
+**Field event**:
+A server event that is one of `field-start`, `field-delta`, or `field-finish`, marking where a field is in its generation.
+_Avoid_: Field message, field update

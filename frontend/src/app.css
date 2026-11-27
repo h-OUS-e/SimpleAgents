@@ -1,0 +1,66 @@
+/* Design tokens and base styles shared by every page. */
+
+:root {
+	/* Color */
+	--color-desk: #e3e8e2;
+	--color-paper: #fafbf8;
+	--color-ink: #17212b;
+	--color-graphite: #5d6a74;
+	--color-rule: #cfd6cf;
+	--color-cobalt: #2747d8;
+	--color-highlighter: #f6d84a;
+	--color-alarm: #a8321f;
+
+	/* Type */
+	--font-text: 'Literata Variable', Georgia, serif;
+	--font-interface: 'Hanken Grotesk Variable', system-ui, sans-serif;
+	--size-small: 0.8125rem;
+	--size-interface: 0.9375rem;
+	--size-text: 1.125rem;
+	--size-heading: 1.5rem;
+	--size-title: 2.5rem;
+
+	/* Space */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-6: 1.5rem;
+	--space-8: 2rem;
+	--space-12: 3rem;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--color-desk);
+	color: var(--color-ink);
+	font-family: var(--font-interface);
+	font-size: var(--size-interface);
+	line-height: 1.45;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+	margin: 0;
+}
+
+button,
+input {
+	font: inherit;
+	color: inherit;
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-cobalt);
+	outline-offset: 2px;
+}

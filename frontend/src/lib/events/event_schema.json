@@ -1,0 +1,893 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "Events",
+	"definitions": {
+		"EmptyData": {
+			"additionalProperties": false,
+			"properties": {},
+			"title": "EmptyData",
+			"type": "object"
+		},
+		"RunCancelEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "run-cancel",
+					"default": "run-cancel",
+					"type": "string"
+				},
+				"run_id": {
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/EmptyData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "RunCancelEvent",
+			"type": "object"
+		},
+		"RunCreateData": {
+			"additionalProperties": false,
+			"properties": {
+				"graph_name": {
+					"type": "string"
+				},
+				"thread_id": {
+					"type": "string"
+				},
+				"graph_input": {
+					"additionalProperties": true,
+					"type": "object"
+				}
+			},
+			"required": [
+				"graph_name",
+				"thread_id",
+				"graph_input"
+			],
+			"title": "RunCreateData",
+			"type": "object"
+		},
+		"RunCreateEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "run-create",
+					"default": "run-create",
+					"type": "string"
+				},
+				"run_id": {
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunCreateData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "RunCreateEvent",
+			"type": "object"
+		},
+		"RunReplayData": {
+			"additionalProperties": false,
+			"properties": {
+				"after_sequence": {
+					"type": "integer"
+				}
+			},
+			"required": [
+				"after_sequence"
+			],
+			"title": "RunReplayData",
+			"type": "object"
+		},
+		"RunReplayEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "run-replay",
+					"default": "run-replay",
+					"type": "string"
+				},
+				"run_id": {
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunReplayData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "RunReplayEvent",
+			"type": "object"
+		},
+		"RunSteerData": {
+			"additionalProperties": false,
+			"properties": {
+				"steer_text": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"steer_text"
+			],
+			"title": "RunSteerData",
+			"type": "object"
+		},
+		"RunSteerEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "run-steer",
+					"default": "run-steer",
+					"type": "string"
+				},
+				"run_id": {
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunSteerData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "RunSteerEvent",
+			"type": "object"
+		},
+		"ClientEvent": {
+			"discriminator": {
+				"mapping": {
+					"run-cancel": "#/definitions/RunCancelEvent",
+					"run-create": "#/definitions/RunCreateEvent",
+					"run-replay": "#/definitions/RunReplayEvent",
+					"run-steer": "#/definitions/RunSteerEvent"
+				},
+				"propertyName": "type"
+			},
+			"oneOf": [
+				{
+					"$ref": "#/definitions/RunCreateEvent"
+				},
+				{
+					"$ref": "#/definitions/RunCancelEvent"
+				},
+				{
+					"$ref": "#/definitions/RunSteerEvent"
+				},
+				{
+					"$ref": "#/definitions/RunReplayEvent"
+				}
+			]
+		},
+		"ConnectionErrorData": {
+			"additionalProperties": false,
+			"properties": {
+				"error_message": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"error_message"
+			],
+			"title": "ConnectionErrorData",
+			"type": "object"
+		},
+		"ConnectionErrorEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "connection-error",
+					"default": "connection-error",
+					"type": "string"
+				},
+				"run_id": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
+				"data": {
+					"$ref": "#/definitions/ConnectionErrorData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "ConnectionErrorEvent",
+			"type": "object"
+		},
+		"FieldDeltaData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"field_path": {
+					"items": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "integer"
+							}
+						]
+					},
+					"type": "array"
+				},
+				"field_delta": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"field_path",
+				"field_delta"
+			],
+			"title": "FieldDeltaData",
+			"type": "object"
+		},
+		"FieldDeltaEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "field-delta",
+					"default": "field-delta",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/FieldDeltaData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "FieldDeltaEvent",
+			"type": "object"
+		},
+		"FieldFinishData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"field_path": {
+					"items": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "integer"
+							}
+						]
+					},
+					"type": "array"
+				},
+				"field_kind": {
+					"enum": [
+						"string",
+						"number",
+						"boolean",
+						"null",
+						"list",
+						"object"
+					],
+					"type": "string"
+				},
+				"field_value": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "integer"
+						},
+						{
+							"type": "number"
+						},
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"field_path",
+				"field_kind",
+				"field_value"
+			],
+			"title": "FieldFinishData",
+			"type": "object"
+		},
+		"FieldFinishEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "field-finish",
+					"default": "field-finish",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/FieldFinishData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "FieldFinishEvent",
+			"type": "object"
+		},
+		"FieldStartData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"field_path": {
+					"items": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "integer"
+							}
+						]
+					},
+					"type": "array"
+				},
+				"field_kind": {
+					"enum": [
+						"string",
+						"number",
+						"boolean",
+						"null",
+						"list",
+						"object"
+					],
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"field_path",
+				"field_kind"
+			],
+			"title": "FieldStartData",
+			"type": "object"
+		},
+		"FieldStartEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "field-start",
+					"default": "field-start",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/FieldStartData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "FieldStartEvent",
+			"type": "object"
+		},
+		"MessageDeltaData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"message_id": {
+					"type": "string"
+				},
+				"message_delta": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"message_id",
+				"message_delta"
+			],
+			"title": "MessageDeltaData",
+			"type": "object"
+		},
+		"MessageDeltaEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "message-delta",
+					"default": "message-delta",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/MessageDeltaData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "MessageDeltaEvent",
+			"type": "object"
+		},
+		"MessageFinishData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"message_id": {
+					"type": "string"
+				},
+				"message_text": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"message_id",
+				"message_text"
+			],
+			"title": "MessageFinishData",
+			"type": "object"
+		},
+		"MessageFinishEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "message-finish",
+					"default": "message-finish",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/MessageFinishData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "MessageFinishEvent",
+			"type": "object"
+		},
+		"MessageStartData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"message_id": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"message_id"
+			],
+			"title": "MessageStartData",
+			"type": "object"
+		},
+		"MessageStartEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "message-start",
+					"default": "message-start",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/MessageStartData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "MessageStartEvent",
+			"type": "object"
+		},
+		"NodeFinishData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id"
+			],
+			"title": "NodeFinishData",
+			"type": "object"
+		},
+		"NodeFinishEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "node-finish",
+					"default": "node-finish",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/NodeFinishData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "NodeFinishEvent",
+			"type": "object"
+		},
+		"NodeStartData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"task_input": {
+					"anyOf": [
+						{
+							"additionalProperties": true,
+							"type": "object"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"task_input"
+			],
+			"title": "NodeStartData",
+			"type": "object"
+		},
+		"NodeStartEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "node-start",
+					"default": "node-start",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/NodeStartData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "NodeStartEvent",
+			"type": "object"
+		},
+		"RunErrorData": {
+			"additionalProperties": false,
+			"properties": {
+				"error_message": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"error_message"
+			],
+			"title": "RunErrorData",
+			"type": "object"
+		},
+		"RunErrorEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "run-error",
+					"default": "run-error",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunErrorData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "RunErrorEvent",
+			"type": "object"
+		},
+		"RunFinishData": {
+			"additionalProperties": false,
+			"properties": {
+				"run_status": {
+					"enum": [
+						"completed",
+						"cancelled"
+					],
+					"type": "string"
+				},
+				"graph_output": {
+					"anyOf": [
+						{
+							"additionalProperties": true,
+							"type": "object"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"run_status",
+				"graph_output"
+			],
+			"title": "RunFinishData",
+			"type": "object"
+		},
+		"RunFinishEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "run-finish",
+					"default": "run-finish",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunFinishData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "RunFinishEvent",
+			"type": "object"
+		},
+		"RunStartData": {
+			"additionalProperties": false,
+			"properties": {
+				"graph_name": {
+					"type": "string"
+				},
+				"thread_id": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"graph_name",
+				"thread_id"
+			],
+			"title": "RunStartData",
+			"type": "object"
+		},
+		"RunStartEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "run-start",
+					"default": "run-start",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/RunStartData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "RunStartEvent",
+			"type": "object"
+		},
+		"ServerEvent": {
+			"discriminator": {
+				"mapping": {
+					"connection-error": "#/definitions/ConnectionErrorEvent",
+					"field-delta": "#/definitions/FieldDeltaEvent",
+					"field-finish": "#/definitions/FieldFinishEvent",
+					"field-start": "#/definitions/FieldStartEvent",
+					"message-delta": "#/definitions/MessageDeltaEvent",
+					"message-finish": "#/definitions/MessageFinishEvent",
+					"message-start": "#/definitions/MessageStartEvent",
+					"node-finish": "#/definitions/NodeFinishEvent",
+					"node-start": "#/definitions/NodeStartEvent",
+					"run-error": "#/definitions/RunErrorEvent",
+					"run-finish": "#/definitions/RunFinishEvent",
+					"run-start": "#/definitions/RunStartEvent"
+				},
+				"propertyName": "type"
+			},
+			"oneOf": [
+				{
+					"$ref": "#/definitions/RunStartEvent"
+				},
+				{
+					"$ref": "#/definitions/RunFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/RunErrorEvent"
+				},
+				{
+					"$ref": "#/definitions/NodeStartEvent"
+				},
+				{
+					"$ref": "#/definitions/NodeFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/MessageStartEvent"
+				},
+				{
+					"$ref": "#/definitions/MessageDeltaEvent"
+				},
+				{
+					"$ref": "#/definitions/MessageFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/FieldStartEvent"
+				},
+				{
+					"$ref": "#/definitions/FieldDeltaEvent"
+				},
+				{
+					"$ref": "#/definitions/FieldFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/ConnectionErrorEvent"
+				}
+			]
+		}
+	}
+}
