@@ -3,10 +3,12 @@
 
 	import RunActivity from '#lib/components/RunActivity.svelte';
 	import RunEventLog from '#lib/components/RunEventLog.svelte';
+	import SearchWebHits from '#lib/components/SearchWebHits.svelte';
 	import { connection_url } from '#lib/config.ts';
 	import { Connection } from '#lib/connection/connection.svelte.ts';
-	import type { RunState, TaskState } from '#lib/run_state/run_state.svelte.ts';
+	import type { RunState, TaskState, ToolCallState } from '#lib/run_state/run_state.svelte.ts';
 	import { RunStateRegistry } from '#lib/run_state/run_state_registry.svelte.ts';
+	import { search_web_tool_name } from '#lib/tools/search_web.ts';
 
 	import ArticleManuscript from './ArticleManuscript.svelte';
 	import { planner_node_name, writer_node_name, type ArticleOutline } from './article_outline';
@@ -83,7 +85,8 @@
 		<header>
 			<p class="product_name">Article writer</p>
 			<p class="product_summary">
-				One agent plans the outline. Then one writer per section drafts at the same time.
+				One agent plans the outline, searching the web for facts it is unsure of. Then one writer
+				per section drafts at the same time.
 			</p>
 		</header>
 
@@ -128,7 +131,14 @@
 		<!-- Report what the run is doing and how it ended -->
 		{#if run_state}
 			<section class="run_report" aria-live="polite">
-				<RunActivity {run_state} {describe_task} />
+				<RunActivity {run_state} {describe_task}>
+					<!-- Show the hits of a finished web search as links -->
+					{#snippet tool_artifact(tool_call: ToolCallState)}
+						{#if tool_call.tool_name === search_web_tool_name}
+							<SearchWebHits tool_artifact={tool_call.tool_artifact} />
+						{/if}
+					{/snippet}
+				</RunActivity>
 
 				{#if run_state.status === 'failed'}
 					<p class="problem">The run stopped with an error: {run_state.error_message}</p>

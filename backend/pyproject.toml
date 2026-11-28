@@ -10,6 +10,7 @@ dependencies = [
     "langgraph>=1.2.24",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
+    "tavily-python>=0.8.5",
     "uvicorn[standard]>=0.54.0",
 ]
 

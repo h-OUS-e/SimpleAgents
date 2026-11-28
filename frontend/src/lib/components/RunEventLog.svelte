@@ -10,10 +10,14 @@
 	// Return the part of a run event that says where it came from
 	function describe_source(run_event: RunEvent): string {
 		if (!('node_name' in run_event.data)) return '';
-		if ('field_path' in run_event.data) {
-			return `${run_event.data.node_name} ${run_event.data.field_path.join('.')}`;
+
+		// Name the node, then the tool of a tool call, then the field path of a field
+		const source_parts = [run_event.data.node_name];
+		if ('tool_name' in run_event.data && run_event.data.tool_name) {
+			source_parts.push(run_event.data.tool_name);
 		}
-		return run_event.data.node_name;
+		if ('field_path' in run_event.data) source_parts.push(run_event.data.field_path.join('.'));
+		return source_parts.join(' ');
 	}
 </script>
 

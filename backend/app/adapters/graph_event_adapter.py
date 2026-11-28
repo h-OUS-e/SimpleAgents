@@ -15,14 +15,31 @@ from app.events import (
 	NodeFinishData,
 	NodeStartData,
 	RunEventData,
+	ToolErrorData,
+	ToolFinishData,
+	ToolStartData,
 )
-from app.streaming.field_parser import ParsedFieldDelta, ParsedFieldFinish, ParsedFieldStart
-from app.streaming.field_transformer import STRUCTURED_OUTPUT_CHANNEL, StructuredOutputPayload
+from app.streaming.field_parser import (
+	ParsedFieldDelta,
+	ParsedFieldEvent,
+	ParsedFieldFinish,
+	ParsedFieldStart,
+)
+from app.streaming.field_transformer import (
+	STRUCTURED_OUTPUT_CHANNEL,
+	TOOL_INPUT_CHANNEL,
+	StructuredOutputPayload,
+	ToolInputPayload,
+)
 from app.streaming.task_identity import TaskIdentity, read_task_identity
 from app.streaming.task_transformer import TASK_CHANNEL, TaskPayload
+from app.streaming.tool_call_identity import ToolCallIdentity
+from app.streaming.tool_transformer import TOOL_CALL_CHANNEL, ToolCallPayload
 
 _STRUCTURED_OUTPUT_METHOD = f"custom:{STRUCTURED_OUTPUT_CHANNEL}"
+_TOOL_INPUT_METHOD = f"custom:{TOOL_INPUT_CHANNEL}"
 _TASK_METHOD = f"custom:{TASK_CHANNEL}"
+_TOOL_CALL_METHOD = f"custom:{TOOL_CALL_CHANNEL}"
 
 
 @dataclass(slots=True)
@@ -36,8 +53,9 @@ class _OpenMessage:
 class GraphEventAdapter:
 	"""Turn the graph events of one run into server event data, in order.
 
-	Plain text from a model becomes message events, parsed structured output becomes
-	field events, and root tasks become node events. Every other graph event is dropped.
+	Plain text from a model becomes message events, parsed structured output and parsed
+	tool input become field events, root tasks become node events, and tool calls become
+	tool events. Every other graph event is dropped.
 	"""
 
 	def __init__(self) -> None:
@@ -52,8 +70,12 @@ class GraphEventAdapter:
 			return self._adapt_message_event(*graph_event_data)
 		if method == _STRUCTURED_OUTPUT_METHOD:
 			return [self._adapt_structured_output(graph_event_data)]
+		if method == _TOOL_INPUT_METHOD:
+			return [self._adapt_tool_input(graph_event_data)]
 		if method == _TASK_METHOD:
 			return self._adapt_task(graph_event_data)
+		if method == _TOOL_CALL_METHOD:
+			return [self._adapt_tool_call(graph_event_data)]
 		return []
 
 	# ------------------------------------------------------------------
@@ -133,39 +155,49 @@ class GraphEventAdapter:
 		return server_event_data
 
 	# ------------------------------------------------------------------
-	# Structured output and tasks
+	# Structured output and tool input
 	# ------------------------------------------------------------------
 
-	# Turn one parsed field event into the data of the matching field event
+	# Turn one parsed field event of a structured output into the data of a field event
 	def _adapt_structured_output(self, payload: StructuredOutputPayload) -> RunEventData:
-		node_name = payload.task_identity.node_name
-		task_id = payload.task_identity.task_id
-		parsed_field_event = payload.parsed_field_event
-		field_path = list(parsed_field_event.field_path)
+		return self._adapt_parsed_field_event(payload.task_identity, payload.parsed_field_event)
+
+	# Turn one parsed field event of a tool input into the data of a field event
+	def _adapt_tool_input(self, payload: ToolInputPayload) -> RunEventData:
+		return self._adapt_parsed_field_event(
+			payload.task_identity, payload.parsed_field_event, payload.tool_call_identity
+		)
+
+	# Turn one parsed field event into the data of the matching field event
+	def _adapt_parsed_field_event(
+		self,
+		task_identity: TaskIdentity,
+		parsed_field_event: ParsedFieldEvent,
+		tool_call_identity: ToolCallIdentity | None = None,
+	) -> RunEventData:
+		field_data: dict[str, Any] = {
+			"node_name": task_identity.node_name,
+			"task_id": task_identity.task_id,
+			"field_path": list(parsed_field_event.field_path),
+			"tool_call_id": tool_call_identity.tool_call_id if tool_call_identity else None,
+			"tool_name": tool_call_identity.tool_name if tool_call_identity else None,
+		}
 
 		if isinstance(parsed_field_event, ParsedFieldStart):
-			return FieldStartData(
-				node_name=node_name,
-				task_id=task_id,
-				field_path=field_path,
-				field_kind=parsed_field_event.field_kind,
-			)
+			return FieldStartData(**field_data, field_kind=parsed_field_event.field_kind)
 		if isinstance(parsed_field_event, ParsedFieldDelta):
-			return FieldDeltaData(
-				node_name=node_name,
-				task_id=task_id,
-				field_path=field_path,
-				field_delta=parsed_field_event.field_delta,
-			)
+			return FieldDeltaData(**field_data, field_delta=parsed_field_event.field_delta)
 		if isinstance(parsed_field_event, ParsedFieldFinish):
 			return FieldFinishData(
-				node_name=node_name,
-				task_id=task_id,
-				field_path=field_path,
+				**field_data,
 				field_kind=parsed_field_event.field_kind,
 				field_value=parsed_field_event.field_value,
 			)
 		raise TypeError(f"unknown parsed field event: {parsed_field_event!r}")
+
+	# ------------------------------------------------------------------
+	# Tasks and tool calls
+	# ------------------------------------------------------------------
 
 	# Turn the start or finish of a root task into a node event
 	def _adapt_task(self, payload: TaskPayload) -> list[RunEventData]:
@@ -181,3 +213,22 @@ class GraphEventAdapter:
 
 		# A failed task ends the run, which reports the failure as a run error
 		return []
+
+	# Turn the start, finish, or error of a tool call into the data of a tool event
+	def _adapt_tool_call(self, payload: ToolCallPayload) -> RunEventData:
+		tool_call_data: dict[str, Any] = {
+			"node_name": payload.task_identity.node_name,
+			"task_id": payload.task_identity.task_id,
+			"tool_call_id": payload.tool_call_identity.tool_call_id,
+			"tool_name": payload.tool_call_identity.tool_name,
+		}
+
+		if payload.tool_call_status == "start":
+			return ToolStartData(
+				**tool_call_data,
+				tool_input=payload.tool_input or {},
+				tool_call_caption=payload.tool_call_caption,
+			)
+		if payload.tool_call_status == "finish":
+			return ToolFinishData(**tool_call_data, tool_artifact=payload.tool_artifact)
+		return ToolErrorData(**tool_call_data, error_message=payload.error_message or "")

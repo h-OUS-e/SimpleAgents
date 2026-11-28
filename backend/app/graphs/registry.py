@@ -10,6 +10,8 @@ _GRAPH_DEFINITION_BUILDERS: dict[str, Callable[[], GraphDefinition]] = {
 	ARTICLE_GRAPH_NAME: build_article_graph_definition,
 }
 
+GRAPH_NAMES = tuple(_GRAPH_DEFINITION_BUILDERS)
+
 
 class UnknownGraphError(KeyError):
 	pass

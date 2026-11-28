@@ -17,6 +17,7 @@ A test that calls a real model needs the user's approval first, as the root `AGE
 - Name a test file after the module or package it covers: `test_field_parser.py` covers `app/streaming/field_parser.py`.
 - Name each test function after the behavior it proves, written out as a phrase: `test_emits_no_delta_for_an_empty_string`. That name is where an automated test says what it is for.
 - Give a node `FakeChatModel` wherever it needs a model, so the tests spend no tokens.
+- Give a tool a fake of whatever it reaches outside the server, as `fake_tavily_client.py` does for `search_web`, so the tests never use the network.
 - Put a helper that several test files share in its own file in `automated/`, named without the `test_` prefix.
 
 ## Test records

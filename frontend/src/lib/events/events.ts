@@ -26,6 +26,9 @@ export type ServerEvent =
 	| FieldStartEvent
 	| FieldDeltaEvent
 	| FieldFinishEvent
+	| ToolStartEvent
+	| ToolFinishEvent
+	| ToolErrorEvent
 	| ConnectionErrorEvent;
 
 export interface Events {
@@ -121,6 +124,8 @@ export interface FieldDeltaData {
 	node_name: string;
 	task_id: string;
 	field_path: (string | number)[];
+	tool_call_id: string | null;
+	tool_name: string | null;
 	field_delta: string;
 }
 /**
@@ -141,6 +146,8 @@ export interface FieldFinishData {
 	node_name: string;
 	task_id: string;
 	field_path: (string | number)[];
+	tool_call_id: string | null;
+	tool_name: string | null;
 	field_kind: 'string' | 'number' | 'boolean' | 'null' | 'list' | 'object';
 	field_value: string | number | boolean | null;
 }
@@ -162,6 +169,8 @@ export interface FieldStartData {
 	node_name: string;
 	task_id: string;
 	field_path: (string | number)[];
+	tool_call_id: string | null;
+	tool_name: string | null;
 	field_kind: 'string' | 'number' | 'boolean' | 'null' | 'list' | 'object';
 }
 /**
@@ -326,4 +335,86 @@ export interface RunStartEvent {
 	sequence: number;
 	type: 'run-start';
 	data: RunStartData;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolCallCaption".
+ */
+export interface ToolCallCaption {
+	/**
+	 * A few words that tell the person watching what this tool call is doing.
+	 */
+	caption_text: string;
+	/**
+	 * One emoji that fits the caption.
+	 */
+	caption_emoji: string | null;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolErrorData".
+ */
+export interface ToolErrorData {
+	node_name: string;
+	task_id: string;
+	tool_call_id: string;
+	tool_name: string;
+	error_message: string;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolErrorEvent".
+ */
+export interface ToolErrorEvent {
+	run_id: string;
+	sequence: number;
+	type: 'tool-error';
+	data: ToolErrorData;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolFinishData".
+ */
+export interface ToolFinishData {
+	node_name: string;
+	task_id: string;
+	tool_call_id: string;
+	tool_name: string;
+	tool_artifact: {
+		[k: string]: unknown;
+	} | null;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolFinishEvent".
+ */
+export interface ToolFinishEvent {
+	run_id: string;
+	sequence: number;
+	type: 'tool-finish';
+	data: ToolFinishData;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolStartData".
+ */
+export interface ToolStartData {
+	node_name: string;
+	task_id: string;
+	tool_call_id: string;
+	tool_name: string;
+	tool_input: {
+		[k: string]: unknown;
+	};
+	tool_call_caption: ToolCallCaption | null;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ToolStartEvent".
+ */
+export interface ToolStartEvent {
+	run_id: string;
+	sequence: number;
+	type: 'tool-start';
+	data: ToolStartData;
 }

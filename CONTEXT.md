@@ -30,6 +30,32 @@ _Avoid_: Graph config, graph spec
 A hook attached to one agent that runs around its model calls or tool calls. A graph has no middleware of its own.
 _Avoid_: Interceptor, plugin, callback
 
+### Tools
+
+**Tool**:
+A function an agent can call while it works, such as a web search.
+_Avoid_: Function, action, skill
+
+**Tool call**:
+One request by an agent to execute a tool, with a tool input of its own.
+_Avoid_: Tool use, tool run, invocation
+
+**Tool input**:
+The arguments an agent writes for one tool call.
+_Avoid_: Arguments, args, parameters
+
+**Tool call caption**:
+The short text, with an optional emoji, shown to the person watching while a tool call executes. The model writes it, or the backend picks it from the list in the tool file.
+_Avoid_: Tool message, status text, label
+
+**Tool artifact**:
+What a tool returns for the frontend, apart from the text the agent reads.
+_Avoid_: Tool output, tool result, payload
+
+**Hit**:
+One page a web search returned.
+_Avoid_: Result, match
+
 ### Run
 
 **Run**:
@@ -89,7 +115,7 @@ The schema-validated object an agent returns instead of free text.
 _Avoid_: Payload, result, response object
 
 **Field**:
-One value inside a structured output at any depth, including a list or object that holds other fields.
+One value inside a structured output or a tool input at any depth, including a list or object that holds other fields.
 _Avoid_: Key, property, attribute
 
 **Field kind**:
@@ -97,7 +123,7 @@ What sort of value a field holds: string, number, boolean, null, list, or object
 _Avoid_: Field type, field format
 
 **Field path**:
-The full location of a field inside a structured output, listing every name and list position leading to it.
+The full location of a field inside its structured output or tool input, listing every name and list position leading to it.
 _Avoid_: Field name, field key, field address
 
 **Field delta**:
@@ -111,6 +137,10 @@ _Avoid_: Parser event, raw field event
 **Field event**:
 A server event that is one of `field-start`, `field-delta`, or `field-finish`, marking where a field is in its generation.
 _Avoid_: Field message, field update
+
+**Tool event**:
+A server event that is one of `tool-start`, `tool-finish`, or `tool-error`, marking where a tool call is in its execution.
+_Avoid_: Tool message, tool update
 
 ### Tests
 

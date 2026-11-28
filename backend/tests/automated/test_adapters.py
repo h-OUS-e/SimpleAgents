@@ -16,19 +16,27 @@ from app.events import (
 	NodeStartData,
 	RunCreateData,
 	RunCreateEvent,
+	ToolErrorData,
+	ToolFinishData,
+	ToolStartData,
 )
 from app.graphs.article.graph import build_article_graph_definition
 from app.streaming.field_parser import ParsedFieldDelta, ParsedFieldFinish, ParsedFieldStart
-from app.streaming.field_transformer import StructuredOutputPayload
+from app.streaming.field_transformer import StructuredOutputPayload, ToolInputPayload
 from app.streaming.task_identity import TaskIdentity
 from app.streaming.task_transformer import TaskPayload
+from app.streaming.tool_call_identity import ToolCallIdentity
+from app.streaming.tool_transformer import ToolCallPayload
+from app.tools.tool_call_caption import ToolCallCaption
 from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_tavily_client import create_fake_search_web_tool
 
 MESSAGE_METADATA = {
 	"run_id": "model-run-1",
 	"langgraph_checkpoint_ns": "writer:task-1|model:task-2",
 }
 WRITER_TASK = TaskIdentity(node_name="writer", task_id="task-1")
+SEARCH_CALL = ToolCallIdentity(tool_call_id="call-1", tool_name="search_web")
 
 
 # ------------------------------------------------------------------
@@ -115,11 +123,75 @@ def test_parsed_field_events_become_field_event_data():
 		"node_name": "writer",
 		"task_id": "task-1",
 		"field_path": ["sections", 0, "heading"],
+		"tool_call_id": None,
+		"tool_name": None,
 	}
 	assert server_event_data == [
 		[FieldStartData(**field_identity, field_kind="string")],
 		[FieldDeltaData(**field_identity, field_delta="Wet")],
 		[FieldFinishData(**field_identity, field_kind="string", field_value="Wet")],
+	]
+
+
+def test_parsed_field_events_of_a_tool_input_name_their_tool_call():
+	adapter = GraphEventAdapter()
+	parsed_field_events = [
+		ParsedFieldStart(("query",), "string"),
+		ParsedFieldDelta(("query",), "rain"),
+		ParsedFieldFinish(("query",), "string", "rain"),
+	]
+
+	server_event_data = [
+		adapter.adapt(
+			graph_event("custom:tool_input", ToolInputPayload(WRITER_TASK, SEARCH_CALL, parsed))
+		)
+		for parsed in parsed_field_events
+	]
+
+	field_identity = {
+		"node_name": "writer",
+		"task_id": "task-1",
+		"field_path": ["query"],
+		"tool_call_id": "call-1",
+		"tool_name": "search_web",
+	}
+	assert server_event_data == [
+		[FieldStartData(**field_identity, field_kind="string")],
+		[FieldDeltaData(**field_identity, field_delta="rain")],
+		[FieldFinishData(**field_identity, field_kind="string", field_value="rain")],
+	]
+
+
+def test_tool_calls_become_tool_events():
+	adapter = GraphEventAdapter()
+	tool_call_caption = ToolCallCaption(caption_text="Searching the web")
+	tool_call_identity = {
+		"node_name": "writer",
+		"task_id": "task-1",
+		"tool_call_id": "call-1",
+		"tool_name": "search_web",
+	}
+
+	def adapt_tool_call(tool_call_status: str, **payload_fields: Any) -> list[Any]:
+		tool_call_payload = ToolCallPayload(
+			WRITER_TASK, SEARCH_CALL, tool_call_status, **payload_fields
+		)
+		return adapter.adapt(graph_event("custom:tool_calls", tool_call_payload))
+
+	assert adapt_tool_call(
+		"start", tool_input={"query": "rain"}, tool_call_caption=tool_call_caption
+	) == [
+		ToolStartData(
+			**tool_call_identity,
+			tool_input={"query": "rain"},
+			tool_call_caption=tool_call_caption,
+		)
+	]
+	assert adapt_tool_call("finish", tool_artifact={"hits": []}) == [
+		ToolFinishData(**tool_call_identity, tool_artifact={"hits": []})
+	]
+	assert adapt_tool_call("error", error_message="no network") == [
+		ToolErrorData(**tool_call_identity, error_message="no network")
 	]
 
 
@@ -158,7 +230,7 @@ def create_run_create_event(graph_input: dict[str, Any]) -> RunCreateEvent:
 
 def test_run_create_becomes_graph_input():
 	graph_definition = build_article_graph_definition(
-		FakeChatModel(), FakeChatModel(), InMemorySaver()
+		FakeChatModel(), FakeChatModel(), InMemorySaver(), create_fake_search_web_tool()
 	)
 
 	graph_input = build_graph_input(create_run_create_event({"topic": "rain"}), graph_definition)
@@ -169,7 +241,7 @@ def test_run_create_becomes_graph_input():
 @pytest.mark.parametrize("graph_input", [{}, {"topic": ""}, {"topic": 3}])
 def test_invalid_graph_input_raises_a_client_event_error(graph_input: dict[str, Any]):
 	graph_definition = build_article_graph_definition(
-		FakeChatModel(), FakeChatModel(), InMemorySaver()
+		FakeChatModel(), FakeChatModel(), InMemorySaver(), create_fake_search_web_tool()
 	)
 
 	with pytest.raises(ClientEventError):

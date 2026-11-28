@@ -13,6 +13,27 @@ AGENT_MODELS: dict[str, str] = {
 }
 
 # ------------------------------------------------------------------
+# Tools
+# ------------------------------------------------------------------
+
+# Cap how often an agent may call each of its tools in one run
+DEFAULT_MAX_TOOL_CALLS = 3
+
+# Name the cap of any agent that should not use the default, keyed by `graph_name.agent_name`
+AGENT_MAX_TOOL_CALLS: dict[str, int] = {
+	"article.planner": 3,
+}
+
+# Return at most this many hits for one web search
+SEARCH_WEB_MAX_HITS = 4
+
+# Choose the Tavily search depth: "advanced" costs 2 credits, "basic" costs 1 with short extracts
+SEARCH_WEB_DEPTH = "advanced"
+
+# Trim the extract of each hit to this many characters
+SEARCH_WEB_MAX_EXTRACT_CHARACTERS = 1000
+
+# ------------------------------------------------------------------
 # Runs
 # ------------------------------------------------------------------
 

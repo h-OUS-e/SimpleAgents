@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from app.streaming.field_parser import FieldKind, FieldValue
+from app.tools.tool_call_caption import ToolCallCaption
 
 
 class EventModel(BaseModel):
@@ -120,20 +121,44 @@ class MessageFinishData(TaskData):
 	message_text: str
 
 
-class FieldStartData(TaskData):
+class FieldData(TaskData):
 	field_path: list[str | int]
+	# Name the tool call whose tool input holds the field, or None for a structured output field
+	tool_call_id: str | None = None
+	tool_name: str | None = None
+
+
+class FieldStartData(FieldData):
 	field_kind: FieldKind
 
 
-class FieldDeltaData(TaskData):
-	field_path: list[str | int]
+class FieldDeltaData(FieldData):
 	field_delta: str
 
 
-class FieldFinishData(TaskData):
-	field_path: list[str | int]
+class FieldFinishData(FieldData):
 	field_kind: FieldKind
 	field_value: FieldValue
+
+
+class ToolCallData(TaskData):
+	tool_call_id: str
+	tool_name: str
+
+
+class ToolStartData(ToolCallData):
+	# Holds the complete tool input, without the tool call caption argument
+	tool_input: dict[str, Any]
+	tool_call_caption: ToolCallCaption | None = None
+
+
+class ToolFinishData(ToolCallData):
+	# Holds what the tool returned for the frontend, apart from the text the agent reads
+	tool_artifact: dict[str, Any] | None = None
+
+
+class ToolErrorData(ToolCallData):
+	error_message: str
 
 
 class ConnectionErrorData(EventModel):
@@ -205,6 +230,21 @@ class FieldFinishEvent(RunEventModel):
 	data: FieldFinishData
 
 
+class ToolStartEvent(RunEventModel):
+	type: Literal["tool-start"] = "tool-start"
+	data: ToolStartData
+
+
+class ToolFinishEvent(RunEventModel):
+	type: Literal["tool-finish"] = "tool-finish"
+	data: ToolFinishData
+
+
+class ToolErrorEvent(RunEventModel):
+	type: Literal["tool-error"] = "tool-error"
+	data: ToolErrorData
+
+
 class ConnectionErrorEvent(EventModel):
 	type: Literal["connection-error"] = "connection-error"
 	run_id: str | None = None
@@ -223,6 +263,9 @@ RunEvent = (
 	| FieldStartEvent
 	| FieldDeltaEvent
 	| FieldFinishEvent
+	| ToolStartEvent
+	| ToolFinishEvent
+	| ToolErrorEvent
 )
 RunEventData = (
 	RunStartData
@@ -236,6 +279,9 @@ RunEventData = (
 	| FieldStartData
 	| FieldDeltaData
 	| FieldFinishData
+	| ToolStartData
+	| ToolFinishData
+	| ToolErrorData
 )
 ServerEvent = Annotated[RunEvent | ConnectionErrorEvent, Field(discriminator="type")]
 

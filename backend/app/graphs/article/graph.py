@@ -1,8 +1,9 @@
-"""Build the article graph: one planner, a writer per section in parallel, then assembly."""
+"""Build the article graph: a planner that can search, a writer per section, then assembly."""
 
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
@@ -17,7 +18,9 @@ from app.graphs.article.state import ArticleGraphInput, ArticleState
 from app.graphs.checkpointer import get_checkpointer
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
+from app.middleware.tool_calls import load_agent_max_tool_calls
 from app.streaming.stream_transformers import create_stream_transformers
+from app.tools.search_web import create_search_web_tool
 from app.utils.models import load_agent_model
 
 ARTICLE_GRAPH_NAME = "article"
@@ -36,6 +39,7 @@ def build_article_graph_definition(
 	planner_model: BaseChatModel | None = None,
 	writer_model: BaseChatModel | None = None,
 	checkpointer: BaseCheckpointSaver | None = None,
+	search_web_tool: BaseTool | None = None,
 ) -> GraphDefinition:
 	"""Build and compile the article graph.
 
@@ -43,6 +47,7 @@ def build_article_graph_definition(
 		planner_model: The chat model of the planner agent. Loaded from config.py when omitted.
 		writer_model: The chat model of the writer agent. Loaded from config.py when omitted.
 		checkpointer: Where checkpoints are kept. The shared checkpointer when omitted.
+		search_web_tool: The tool the planner searches the web with. Created when omitted.
 
 	Returns:
 		The graph definition the server uses to run the article graph.
@@ -51,9 +56,16 @@ def build_article_graph_definition(
 	planner_model = planner_model or load_agent_model(ARTICLE_GRAPH_NAME, PLANNER_AGENT_NAME)
 	writer_model = writer_model or load_agent_model(ARTICLE_GRAPH_NAME, WRITER_AGENT_NAME)
 
+	# Give the planner its tools and the limit on how often it may call each one
+	planner_tools = [search_web_tool or create_search_web_tool()]
+	planner_max_tool_calls = load_agent_max_tool_calls(ARTICLE_GRAPH_NAME, PLANNER_AGENT_NAME)
+
 	# Add the nodes
 	graph_builder = StateGraph(ArticleState, context_schema=RunContext)
-	graph_builder.add_node(PLANNER_AGENT_NAME, create_planner_node(planner_model))
+	graph_builder.add_node(
+		PLANNER_AGENT_NAME,
+		create_planner_node(planner_model, planner_tools, planner_max_tool_calls),
+	)
 	graph_builder.add_node(WRITER_AGENT_NAME, create_writer_node(writer_model))
 	graph_builder.add_node(ASSEMBLE_NODE_NAME, assemble_article)
 
@@ -65,10 +77,12 @@ def build_article_graph_definition(
 	graph_builder.add_edge(WRITER_AGENT_NAME, ASSEMBLE_NODE_NAME)
 	graph_builder.add_edge(ASSEMBLE_NODE_NAME, END)
 
-	# Compile with the transformers that publish node and field events
+	# Compile with the transformers that publish node, field, and tool events
 	graph = graph_builder.compile(
 		checkpointer=checkpointer or get_checkpointer(),
-		transformers=create_stream_transformers({PLANNER_AGENT_NAME: ArticleOutline}),
+		transformers=create_stream_transformers(
+			{PLANNER_AGENT_NAME: ArticleOutline}, planner_tools
+		),
 		name=ARTICLE_GRAPH_NAME,
 	)
 

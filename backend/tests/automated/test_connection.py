@@ -15,7 +15,13 @@ from app.graphs.article.graph import build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import UnknownGraphError
 from app.main import create_app
+from app.tools.search_web import SEARCH_WEB_CAPTIONS, SEARCH_WEB_TOOL_NAME, MissingApiKeyError
 from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_tavily_client import (
+	SEARCH_HITS,
+	FakeTavilyClient,
+	create_fake_search_web_tool,
+)
 
 ARTICLE_OUTLINE = {
 	"title": "Rain at night",
@@ -38,10 +44,17 @@ def create_planner_model(**overrides: Any) -> FakeChatModel:
 	return FakeChatModel(structured_output_text=json.dumps(ARTICLE_OUTLINE), **overrides)
 
 
-# Create a client whose article graph runs on the given fake models
-def create_client(planner_model: FakeChatModel, writer_model: FakeChatModel) -> TestClient:
+# Create a client whose article graph runs on the given fake models and a fake web search
+def create_client(
+	planner_model: FakeChatModel,
+	writer_model: FakeChatModel,
+	tavily_client: FakeTavilyClient | None = None,
+) -> TestClient:
 	article_graph_definition = build_article_graph_definition(
-		planner_model=planner_model, writer_model=writer_model, checkpointer=InMemorySaver()
+		planner_model=planner_model,
+		writer_model=writer_model,
+		checkpointer=InMemorySaver(),
+		search_web_tool=create_fake_search_web_tool(tavily_client),
 	)
 
 	def get_graph_definition(graph_name: str) -> GraphDefinition:
@@ -50,6 +63,11 @@ def create_client(planner_model: FakeChatModel, writer_model: FakeChatModel) -> 
 		return article_graph_definition
 
 	return TestClient(create_app(get_graph_definition))
+
+
+# Script one call to the search_web tool for a fake planner model
+def search_web_call(query: str, **other_arguments: Any) -> dict[str, Any]:
+	return {"name": SEARCH_WEB_TOOL_NAME, "args": {"query": query, **other_arguments}}
 
 
 def create_run(websocket: WebSocketTestSession, run_id: str = "run-1", topic: str = "rain") -> None:
@@ -204,6 +222,170 @@ def test_a_second_run_on_the_same_thread_replaces_the_section_texts(writer_model
 
 
 # ------------------------------------------------------------------
+# Tool calls
+# ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("planner_profile", [None, {"structured_output": True}])
+def test_a_tool_call_streams_its_tool_input_then_starts_and_finishes(
+	writer_model: FakeChatModel, planner_profile: dict[str, Any] | None
+):
+	written_caption = {"caption_text": "Checking rain records", "caption_emoji": "\U0001f327"}
+	planner_model = create_planner_model(
+		profile=planner_profile,
+		tool_calls_per_model_call=[
+			[search_web_call("rain records", tool_call_caption=written_caption)]
+		],
+	)
+	tavily_client = FakeTavilyClient()
+
+	with create_client(planner_model, writer_model, tavily_client) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	# The tool input arrives as field events that name the tool call, before the tool starts
+	tool_input_events = [
+		event
+		for event in server_events
+		if event["type"].startswith("field-") and event["data"]["tool_call_id"] is not None
+	]
+	tool_start = events_of_type(server_events, "tool-start")[0]
+	tool_call_id = tool_start["data"]["tool_call_id"]
+	assert {event["data"]["tool_call_id"] for event in tool_input_events} == {tool_call_id}
+	assert {event["data"]["tool_name"] for event in tool_input_events} == {"search_web"}
+	assert rebuild_structured_output(tool_input_events) == {
+		"query": "rain records",
+		"tool_call_caption": written_caption,
+	}
+	assert tool_input_events[-1]["sequence"] < tool_start["sequence"]
+
+	# The tool starts with its complete input and the caption the model wrote
+	assert tool_start["data"]["node_name"] == "planner"
+	assert tool_start["data"]["tool_name"] == "search_web"
+	assert tool_start["data"]["tool_input"] == {"query": "rain records"}
+	assert tool_start["data"]["tool_call_caption"] == written_caption
+
+	# The tool finishes with the title and URL of each hit, and reports no error
+	tool_finish = events_of_type(server_events, "tool-finish")[0]
+	assert tool_finish["data"]["tool_call_id"] == tool_call_id
+	assert tool_finish["data"]["tool_artifact"] == {
+		"hits": [{"title": hit["title"], "url": hit["url"]} for hit in SEARCH_HITS]
+	}
+	assert events_of_type(server_events, "tool-error") == []
+	assert [search["query"] for search in tavily_client.searches] == ["rain records"]
+
+	# The structured output still arrives as field events of its own, and the run completes
+	structured_output_events = [
+		event
+		for event in server_events
+		if event["type"].startswith("field-") and event["data"]["tool_call_id"] is None
+	]
+	assert rebuild_structured_output(structured_output_events) == ARTICLE_OUTLINE
+	assert server_events[-1]["data"]["run_status"] == "completed"
+
+
+def test_a_tool_call_without_a_written_caption_picks_one_from_the_tool(
+	writer_model: FakeChatModel,
+):
+	planner_model = create_planner_model(
+		tool_calls_per_model_call=[[search_web_call("rain records")]]
+	)
+
+	with create_client(planner_model, writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	picked_caption = events_of_type(server_events, "tool-start")[0]["data"]["tool_call_caption"]
+	assert picked_caption in [caption.model_dump() for caption in SEARCH_WEB_CAPTIONS]
+
+
+def test_two_tool_calls_of_one_model_call_are_told_apart(writer_model: FakeChatModel):
+	planner_model = create_planner_model(
+		tool_calls_per_model_call=[
+			[search_web_call("rain records"), search_web_call("storm drains")]
+		]
+	)
+
+	with create_client(planner_model, writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	started_queries = {
+		event["data"]["tool_call_id"]: event["data"]["tool_input"]["query"]
+		for event in events_of_type(server_events, "tool-start")
+	}
+	finished_tool_call_ids = [
+		event["data"]["tool_call_id"] for event in events_of_type(server_events, "tool-finish")
+	]
+	assert sorted(started_queries.values()) == ["rain records", "storm drains"]
+	assert sorted(finished_tool_call_ids) == sorted(started_queries)
+
+
+def test_a_failed_tool_call_reports_a_tool_error_and_the_run_continues(
+	writer_model: FakeChatModel,
+):
+	planner_model = create_planner_model(
+		tool_calls_per_model_call=[[search_web_call("rain records")]]
+	)
+	tavily_client = FakeTavilyClient(error=RuntimeError("no network"))
+
+	with create_client(planner_model, writer_model, tavily_client) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	# The failed tool call ends with a tool error, never with a tool finish
+	tool_error = events_of_type(server_events, "tool-error")[0]
+	assert tool_error["data"]["tool_name"] == "search_web"
+	assert tool_error["data"]["error_message"] == "no network"
+	assert events_of_type(server_events, "tool-finish") == []
+
+	# The planner reads the error as text and still returns its outline
+	tool_message = planner_model.received_messages[-1][-1]
+	assert tool_message.status == "error"
+	assert "search_web failed (no network)" in tool_message.content
+	assert server_events[-1]["data"]["run_status"] == "completed"
+	assert server_events[-1]["data"]["graph_output"]["outline"] == ARTICLE_OUTLINE
+
+
+def test_tool_calls_beyond_the_limit_are_not_executed(
+	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
+):
+	monkeypatch.setattr("app.middleware.tool_calls.AGENT_MAX_TOOL_CALLS", {"article.planner": 2})
+	planner_model = create_planner_model(
+		tool_calls_per_model_call=[
+			[search_web_call("first")],
+			[search_web_call("second")],
+			[search_web_call("third")],
+		]
+	)
+	tavily_client = FakeTavilyClient()
+
+	with create_client(planner_model, writer_model, tavily_client) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	# The third tool call streams its tool input but emits no tool events
+	assert [search["query"] for search in tavily_client.searches] == ["first", "second"]
+	assert len(events_of_type(server_events, "tool-start")) == 2
+	assert len(events_of_type(server_events, "tool-finish")) == 2
+	written_queries = [
+		event["data"]["field_value"]
+		for event in events_of_type(server_events, "field-finish")
+		if event["data"]["tool_call_id"] is not None
+	]
+	assert written_queries == ["first", "second", "third"]
+
+	# The structured output is not counted as a tool call, so the planner still returns it
+	assert server_events[-1]["data"]["run_status"] == "completed"
+	assert server_events[-1]["data"]["graph_output"]["outline"] == ARTICLE_OUTLINE
+
+
+# ------------------------------------------------------------------
 # Steering, cancelling and replaying
 # ------------------------------------------------------------------
 
@@ -262,6 +444,15 @@ def test_a_new_connection_replays_the_events_it_missed(writer_model: FakeChatMod
 # ------------------------------------------------------------------
 # Errors
 # ------------------------------------------------------------------
+
+
+def test_the_server_refuses_to_start_when_a_graph_cannot_be_built():
+	def get_graph_definition(graph_name: str) -> GraphDefinition:
+		raise MissingApiKeyError("TAVILY_API_KEY is not set")
+
+	with pytest.raises(MissingApiKeyError, match="TAVILY_API_KEY"):
+		with TestClient(create_app(get_graph_definition)):
+			pass
 
 
 def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(

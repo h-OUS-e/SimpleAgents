@@ -239,6 +239,28 @@
 					},
 					"type": "array"
 				},
+				"tool_call_id": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
+				"tool_name": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
 				"field_delta": {
 					"type": "string"
 				}
@@ -247,6 +269,8 @@
 				"node_name",
 				"task_id",
 				"field_path",
+				"tool_call_id",
+				"tool_name",
 				"field_delta"
 			],
 			"title": "FieldDeltaData",
@@ -301,6 +325,28 @@
 					},
 					"type": "array"
 				},
+				"tool_call_id": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
+				"tool_name": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
 				"field_kind": {
 					"enum": [
 						"string",
@@ -336,6 +382,8 @@
 				"node_name",
 				"task_id",
 				"field_path",
+				"tool_call_id",
+				"tool_name",
 				"field_kind",
 				"field_value"
 			],
@@ -391,6 +439,28 @@
 					},
 					"type": "array"
 				},
+				"tool_call_id": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
+				"tool_name": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				},
 				"field_kind": {
 					"enum": [
 						"string",
@@ -407,6 +477,8 @@
 				"node_name",
 				"task_id",
 				"field_path",
+				"tool_call_id",
+				"tool_name",
 				"field_kind"
 			],
 			"title": "FieldStartData",
@@ -832,6 +904,223 @@
 			"title": "RunStartEvent",
 			"type": "object"
 		},
+		"ToolCallCaption": {
+			"additionalProperties": false,
+			"properties": {
+				"caption_text": {
+					"description": "A few words that tell the person watching what this tool call is doing.",
+					"type": "string"
+				},
+				"caption_emoji": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "One emoji that fits the caption."
+				}
+			},
+			"required": [
+				"caption_text",
+				"caption_emoji"
+			],
+			"title": "ToolCallCaption",
+			"type": "object"
+		},
+		"ToolErrorData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"tool_call_id": {
+					"type": "string"
+				},
+				"tool_name": {
+					"type": "string"
+				},
+				"error_message": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"tool_call_id",
+				"tool_name",
+				"error_message"
+			],
+			"title": "ToolErrorData",
+			"type": "object"
+		},
+		"ToolErrorEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "tool-error",
+					"default": "tool-error",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/ToolErrorData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "ToolErrorEvent",
+			"type": "object"
+		},
+		"ToolFinishData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"tool_call_id": {
+					"type": "string"
+				},
+				"tool_name": {
+					"type": "string"
+				},
+				"tool_artifact": {
+					"anyOf": [
+						{
+							"additionalProperties": true,
+							"type": "object"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"tool_call_id",
+				"tool_name",
+				"tool_artifact"
+			],
+			"title": "ToolFinishData",
+			"type": "object"
+		},
+		"ToolFinishEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "tool-finish",
+					"default": "tool-finish",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/ToolFinishData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "ToolFinishEvent",
+			"type": "object"
+		},
+		"ToolStartData": {
+			"additionalProperties": false,
+			"properties": {
+				"node_name": {
+					"type": "string"
+				},
+				"task_id": {
+					"type": "string"
+				},
+				"tool_call_id": {
+					"type": "string"
+				},
+				"tool_name": {
+					"type": "string"
+				},
+				"tool_input": {
+					"additionalProperties": true,
+					"type": "object"
+				},
+				"tool_call_caption": {
+					"anyOf": [
+						{
+							"$ref": "#/definitions/ToolCallCaption"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null
+				}
+			},
+			"required": [
+				"node_name",
+				"task_id",
+				"tool_call_id",
+				"tool_name",
+				"tool_input",
+				"tool_call_caption"
+			],
+			"title": "ToolStartData",
+			"type": "object"
+		},
+		"ToolStartEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"run_id": {
+					"type": "string"
+				},
+				"sequence": {
+					"type": "integer"
+				},
+				"type": {
+					"const": "tool-start",
+					"default": "tool-start",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/ToolStartData"
+				}
+			},
+			"required": [
+				"run_id",
+				"sequence",
+				"type",
+				"data"
+			],
+			"title": "ToolStartEvent",
+			"type": "object"
+		},
 		"ServerEvent": {
 			"discriminator": {
 				"mapping": {
@@ -846,7 +1135,10 @@
 					"node-start": "#/definitions/NodeStartEvent",
 					"run-error": "#/definitions/RunErrorEvent",
 					"run-finish": "#/definitions/RunFinishEvent",
-					"run-start": "#/definitions/RunStartEvent"
+					"run-start": "#/definitions/RunStartEvent",
+					"tool-error": "#/definitions/ToolErrorEvent",
+					"tool-finish": "#/definitions/ToolFinishEvent",
+					"tool-start": "#/definitions/ToolStartEvent"
 				},
 				"propertyName": "type"
 			},
@@ -883,6 +1175,15 @@
 				},
 				{
 					"$ref": "#/definitions/FieldFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/ToolStartEvent"
+				},
+				{
+					"$ref": "#/definitions/ToolFinishEvent"
+				},
+				{
+					"$ref": "#/definitions/ToolErrorEvent"
 				},
 				{
 					"$ref": "#/definitions/ConnectionErrorEvent"
