@@ -1,0 +1,29 @@
+/* Configure the local Supabase stack. Every setting left out keeps its default, listed at
+	https://supabase.com/docs/guides/local-development/cli/config */
+{
+	"$schema": "https://supabase.com/schemas/config/v1.json",
+
+	// Name the local project, which prefixes the name of each of its Docker containers
+	"project_id": "SimpleAgents",
+
+	"api": {
+		// Keep new tables out of the generated Data API, since only the backend reads the database
+		"auto_expose_new_tables": false
+	},
+
+	"db": {
+		// Match the Postgres major version of the hosted project
+		"major_version": 17
+	},
+
+	// Skip the services the backend does not use, so the local stack starts faster
+	"realtime": {
+		"enabled": false
+	},
+	"edge_runtime": {
+		"enabled": false
+	},
+	"analytics": {
+		"enabled": false
+	}
+}

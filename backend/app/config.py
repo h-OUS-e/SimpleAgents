@@ -1,4 +1,9 @@
-"""Hold the settings of the backend. API keys live in `.env` and never in this file."""
+"""Hold the settings of the backend that are the same on every machine.
+
+API keys and addresses that differ between machines live in `.env` and never in this file.
+"""
+
+from uuid import UUID
 
 # ------------------------------------------------------------------
 # Models
@@ -45,3 +50,19 @@ MAX_RUNS_IN_PROGRESS = 100
 
 # Keep the run events of a finished run this long, so a reconnecting frontend can replay them
 FINISHED_RUN_RETENTION_SECONDS = 300
+
+# ------------------------------------------------------------------
+# Database
+# ------------------------------------------------------------------
+
+# Keep this many database connections open while the backend is idle
+DATABASE_CONNECTION_POOL_MIN_SIZE = 1
+
+# Open at most this many database connections, which must stay under the limit of the database
+DATABASE_CONNECTION_POOL_MAX_SIZE = 10
+
+# Refuse to start when the database has not answered after this long
+DATABASE_OPEN_TIMEOUT_SECONDS = 10.0
+
+# Own every row with this user while the backend has no sign-in
+LOCAL_USER_ID = UUID("00000000-0000-7000-8000-000000000001")

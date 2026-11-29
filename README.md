@@ -6,7 +6,17 @@ The example graph, `article`, plans an outline with one agent that can search th
 
 ## Run it
 
-Put your API keys in `backend/.env` (copy `backend/.env.example`), then start each side in its own terminal. The planner searches through [Tavily](https://tavily.com), so the server refuses to start without `TAVILY_API_KEY`.
+Put your API keys in `backend/.env` (copy `backend/.env.example`). The planner searches through [Tavily](https://tavily.com), so the server refuses to start without `TAVILY_API_KEY`.
+
+The backend keeps its data in Postgres, which runs on your machine through Supabase. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), then start Postgres from the repo root. The first start downloads several Docker images.
+
+```
+supabase start
+```
+
+`DATABASE_URL` in `backend/.env.example` already points at this local Postgres. The server refuses to start when Postgres does not answer. You can browse the tables at http://127.0.0.1:54323.
+
+Then start each side in its own terminal.
 
 ```
 cd backend
@@ -44,6 +54,8 @@ uv run pytest
 
 The tests run whole graphs through a real WebSocket connection against a fake chat model and a fake Tavily client, so they call no model and never search the web.
 
+The tests in `backend/tests/automated/database/` run against the local Postgres and are skipped when it is not running. They always use the address of `supabase start`, never `DATABASE_URL`, so they cannot write to a hosted database.
+
 ## Run one node
 
 ```
@@ -69,6 +81,8 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
 | `backend/app/adapters/` | Client events to graph input, graph events to server events |
 | `backend/app/api/` | The connection endpoint and the runs in progress |
+| `backend/app/database/` | The pool of database connections, owner transactions, and one module per table |
+| `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
 | `backend/app/middleware/` | Steering, the tool call limit, and what happens when a tool fails |
 | `backend/app/graphs/article/` | The example graph, its agents and their prompts |
@@ -118,10 +132,25 @@ cd ../frontend
 npm run generate:events
 ```
 
+## Change a table
+
+Every change to the database is a migration, a SQL file in `supabase/migrations/`.
+
+```
+supabase migration new <what_the_migration_does>
+supabase migration up
+```
+
+The first command creates an empty file to write the SQL in. The second applies every migration the local Postgres has not seen, and is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
+
+A table's columns are also stated by its row model in `backend/app/database/<table_name>.py`. Change both together: the tests in `backend/tests/automated/database/test_table_row.py` fail when they differ.
+
 ## Known limits
 
 - LangGraph marks `stream_events(version="v3")` as experimental. Only the three transformers in `streaming/` and `adapters/graph_event_adapter.py` depend on it.
 - Steering reaches an agent before its next model call. It does not interrupt a model call that is already generating.
 - The tool call limit counts each tool of an agent separately. LangChain's limit across all tools would also count the structured output, which is a tool call under the tool strategy.
 - A tool cannot report progress while it executes. LangGraph emits `tool-output-delta` for that, and no server event carries it yet.
-- Checkpoints and kept run events live in memory and are lost when the server restarts.
+- Checkpoints and kept run events live in memory and are lost when the server restarts. Postgres holds only the users, threads and runs tables so far, and nothing writes threads or runs yet.
+- On Windows, start uvicorn with `--reload` or with `--loop asyncio:SelectorEventLoop`. Without either, uvicorn picks an event loop on which psycopg cannot open a database connection, and the server stops with an error that says so.
+- The backend has no sign-in yet. One fixed local user, `LOCAL_USER_ID` in `backend/app/config.py`, owns every row.

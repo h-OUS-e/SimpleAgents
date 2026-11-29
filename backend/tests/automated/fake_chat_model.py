@@ -41,7 +41,7 @@ class FakeChatModel(BaseChatModel):
 		return "fake-chat-model"
 
 	# Remember how the structured output was requested, which `create_agent` shows in two ways
-	def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "FakeChatModel":
+	def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> FakeChatModel:
 		bound_tool_names = [
 			tool["name"] if isinstance(tool, dict) else getattr(tool, "name", "") for tool in tools
 		]

@@ -19,6 +19,8 @@ A test that calls a real model needs the user's approval first, as the root `AGE
 - Give a node `FakeChatModel` wherever it needs a model, so the tests spend no tokens.
 - Give a tool a fake of whatever it reaches outside the server, as `fake_tavily_client.py` does for `search_web`, so the tests never use the network.
 - Put a helper that several test files share in its own file in `automated/`, named without the `test_` prefix.
+- Put a test that needs Postgres in `automated/database/`. Its `database` fixture opens the local Postgres of `supabase start` and skips the test when Postgres is not running. Every other automated test runs without a database.
+- Give a database test users of its own through the `owner_id` and `other_owner_id` fixtures. They delete those users, and every row the users own, when the test ends.
 
 ## Test records
 
