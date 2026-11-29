@@ -42,14 +42,24 @@ SEARCH_WEB_MAX_EXTRACT_CHARACTERS = 1000
 # Runs
 # ------------------------------------------------------------------
 
-# Choose where checkpoints are kept: "memory" loses them when the server restarts
-CHECKPOINTER = "memory"
-
 # Refuse to start a run while this many runs are already in progress
 MAX_RUNS_IN_PROGRESS = 100
 
 # Keep the run events of a finished run this long, so a reconnecting frontend can replay them
 FINISHED_RUN_RETENTION_SECONDS = 300
+
+# Return at most this many threads when the frontend lists them, the ones used last first
+MAX_LISTED_THREADS = 100
+
+# Return at most this many runs when the frontend lists the runs of a thread, the newest first
+MAX_LISTED_RUNS = 50
+
+# ------------------------------------------------------------------
+# Frontend
+# ------------------------------------------------------------------
+
+# Let pages served from these origins call the HTTP routes of the backend
+FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 # ------------------------------------------------------------------
 # Database

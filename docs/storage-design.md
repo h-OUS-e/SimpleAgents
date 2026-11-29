@@ -1,6 +1,6 @@
 # Storage design
 
-This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It is built in six steps. Step 1 is done, and the section on build order says what each later step must deliver.
+This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It is built in six steps. Steps 1 and 2 are done, and the section on build order says what each later step must deliver.
 
 The goal is a baseline that any app built from this repo can extend by following a few rules, whether the app is a wiki, a tool with signed-in users, or something that stores images.
 
@@ -45,11 +45,18 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 
 - The frontend generates `thread_id` and `run_id`. The backend records a thread with its owner on first use and refuses a `thread_id` that another user owns.
 - A run row is written when the run starts and updated when it ends. A run row left `in_progress` by a restart is marked `failed` when the backend starts.
-- LangGraph's Postgres checkpointer keeps the checkpoints. It creates and updates its own tables when the backend starts, in a Postgres schema apart from ours, and it shares the backend's pool of database connections.
+- LangGraph's Postgres checkpointer keeps the checkpoints. It creates and updates its own tables when the backend starts, in the `langgraph` schema, apart from ours.
+- The `Database` class holds two pools on the same address. LangGraph has no setting for a schema, so its pool points every database connection at `langgraph` when the connection opens. Supabase's Data API exposes the `public` schema, which is why the checkpoints must not live there.
 - The checkpoint tables have no owner column, so every read or write of a checkpoint first checks who owns the thread.
 - Deleting a thread deletes its runs and its checkpoints.
+- The api layer saves through `RunHistory` in `backend/app/run_history.py`. `PostgresRunHistory` implements it, and `FakeRunHistory` keeps the same rules in memory for the tests that run without Postgres. It is not a port: ports are what a graph receives, and they only read.
+- A run is saved before its `run-start` event is sent, and its end is saved before `run-finish` or `run-error`. The frontend can therefore read the saved run as soon as it sees either event.
+- A thread belongs to one graph. A run of another graph on it is refused.
+- A thread cannot be deleted while one of its runs is in progress.
 - Run events stay in memory. The database keeps the run row with its status and graph output, so an old run can show its output but cannot replay its streaming.
-- The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs.
+- The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `FRONTEND_ORIGINS` in `config.py` names the origins those routes accept.
+- Run ids and thread ids are UUIDs in every event model, so the backend refuses any other text when it validates a client event.
+- `read_owner_id` in `backend/app/api/routes.py` names the user a request acts for. It returns the local user until step 5 replaces it with the signed-in user.
 
 ## Files and embeddings
 
@@ -78,7 +85,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 Each step is working and committed before the next one starts.
 
 1. Done. The local Supabase project, `DATABASE_URL`, the `Database` class with its pool and two kinds of transaction, the `ownership` and `core_tables` migrations (`users`, `threads`, `runs`), the row models, the local user created at startup, and the database tests.
-2. Saved checkpoints, saved threads and runs, HTTP routes for stored data, and the article page listing past threads.
+2. Done. The `checkpoint_schema` migration, the Postgres checkpointer, `RunHistory` with its Postgres and fake implementations, runs saved from start to finish, the `/threads` routes, and the article page listing, reopening and deleting past articles.
 3. File storage with its `files` migration, upload and fetch, and a small image page.
 4. The `file_embeddings` migration, background embedding, and similar image search.
 5. Sign-in.
@@ -88,9 +95,8 @@ The finished work is shown on the article graph plus the image page. The postcar
 
 ## Notes for the steps ahead
 
-- Step 2 has to make the api layer testable without Postgres. The connection tests run whole graphs with no database, so whatever `Run` and `Connection` call to save threads and runs needs an in-memory fake.
-- The connection tests send ids such as `run-1` and `thread-1`. The `id` columns are UUIDs, so step 2 must either validate ids as UUIDs in `events.py` and update those tests, or keep the fake tolerant of any text.
-- `create_app` takes a `database_creator`, and the server runs without a database when it is omitted. Step 2 will likely replace that with the objects the api layer saves through.
+- `create_app` takes a `server_dependencies_opener`. `open_server_dependencies` in `main.py` opens Postgres for the real server, and `create_client` in the tests yields fakes. Steps 3 to 5 add file storage and sign-in to `ServerDependencies` the same way.
+- The database tests in `test_main.py` start the whole server on the local Postgres with fake models. They fail every run in progress in that database when they start, as any starting server does.
 - "Connection" already means the link between a browser tab and the backend. Code always says "database connection" for a psycopg connection, never "connection" alone.
 - psycopg cannot run on the Windows `ProactorEventLoop`. Uvicorn must be started with `--reload` or `--loop asyncio:SelectorEventLoop` on Windows, and the database tests choose a selector loop in their `conftest.py`.
 - A hosted backend must run as one instance, because runs and their run events live in its memory.

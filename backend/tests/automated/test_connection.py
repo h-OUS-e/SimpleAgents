@@ -1,95 +1,44 @@
 """Run the article graph through a real connection, with fake models in place of real ones."""
 
 import gc
-import json
 import time
 import weakref
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from langgraph.checkpoint.memory import InMemorySaver
-from starlette.testclient import WebSocketTestSession
 
-from app.graphs.article.graph import build_article_graph_definition
-from app.graphs.graph_definition import GraphDefinition
-from app.graphs.registry import UnknownGraphError
+from app.api.server_dependencies import ServerDependencies
 from app.main import create_app
 from app.tools.search_web import SEARCH_WEB_CAPTIONS, SEARCH_WEB_TOOL_NAME, MissingApiKeyError
-from tests.automated.fake_chat_model import FakeChatModel
-from tests.automated.fake_tavily_client import (
-	SEARCH_HITS,
-	FakeTavilyClient,
-	create_fake_search_web_tool,
+from tests.automated.article_client import (
+	ARTICLE_OUTLINE,
+	RUN_ID,
+	SECOND_RUN_ID,
+	SECTION_TEXT,
+	THIRD_RUN_ID,
+	THREAD_ID,
+	UNKNOWN_RUN_ID,
+	create_client,
+	create_planner_model,
+	create_run,
+	create_writer_model,
+	receive_run_events,
 )
-
-ARTICLE_OUTLINE = {
-	"title": "Rain at night",
-	"sections": [
-		{"heading": "Wet streets", "key_points": ["puddles", "reflections"]},
-		{"heading": "Quiet été \U0001f327", "key_points": ["few cars"]},
-	],
-}
-SECTION_TEXT_PIECES = ["The street ", "is wet ", "and bright."]
-SECTION_TEXT = "".join(SECTION_TEXT_PIECES)
-
+from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_tavily_client import SEARCH_HITS, FakeTavilyClient
 
 # ------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------
 
 
-# Create a planner model that answers with the article outline
-def create_planner_model(**overrides: Any) -> FakeChatModel:
-	return FakeChatModel(structured_output_text=json.dumps(ARTICLE_OUTLINE), **overrides)
-
-
-# Create a client whose article graph runs on the given fake models and a fake web search
-def create_client(
-	planner_model: FakeChatModel,
-	writer_model: FakeChatModel,
-	tavily_client: FakeTavilyClient | None = None,
-) -> TestClient:
-	article_graph_definition = build_article_graph_definition(
-		planner_model=planner_model,
-		writer_model=writer_model,
-		checkpointer=InMemorySaver(),
-		search_web_tool=create_fake_search_web_tool(tavily_client),
-	)
-
-	def get_graph_definition(graph_name: str) -> GraphDefinition:
-		if graph_name != article_graph_definition.graph_name:
-			raise UnknownGraphError(graph_name)
-		return article_graph_definition
-
-	return TestClient(create_app(get_graph_definition))
-
-
 # Script one call to the search_web tool for a fake planner model
 def search_web_call(query: str, **other_arguments: Any) -> dict[str, Any]:
 	return {"name": SEARCH_WEB_TOOL_NAME, "args": {"query": query, **other_arguments}}
-
-
-def create_run(websocket: WebSocketTestSession, run_id: str = "run-1", topic: str = "rain") -> None:
-	websocket.send_json(
-		{
-			"type": "run-create",
-			"run_id": run_id,
-			"data": {
-				"graph_name": "article",
-				"thread_id": "thread-1",
-				"graph_input": {"topic": topic},
-			},
-		}
-	)
-
-
-# Receive server events until the run ends, returning all of them
-def receive_run_events(websocket: WebSocketTestSession) -> list[dict[str, Any]]:
-	server_events: list[dict[str, Any]] = []
-	while not server_events or server_events[-1]["type"] not in ("run-finish", "run-error"):
-		server_events.append(websocket.receive_json())
-	return server_events
 
 
 def events_of_type(server_events: list[dict[str, Any]], event_type: str) -> list[dict[str, Any]]:
@@ -121,7 +70,7 @@ def rebuild_structured_output(server_events: list[dict[str, Any]]) -> dict[str, 
 
 @pytest.fixture
 def writer_model() -> FakeChatModel:
-	return FakeChatModel(text_pieces=SECTION_TEXT_PIECES)
+	return create_writer_model()
 
 
 # ------------------------------------------------------------------
@@ -142,11 +91,11 @@ def test_run_streams_node_field_and_message_events(
 
 	# The run starts, numbers every event in order, and finishes
 	assert server_events[0]["type"] == "run-start"
-	assert server_events[0]["data"] == {"graph_name": "article", "thread_id": "thread-1"}
+	assert server_events[0]["data"] == {"graph_name": "article", "thread_id": THREAD_ID}
 	assert [server_event["sequence"] for server_event in server_events] == list(
 		range(1, len(server_events) + 1)
 	)
-	assert {server_event["run_id"] for server_event in server_events} == {"run-1"}
+	assert {server_event["run_id"] for server_event in server_events} == {RUN_ID}
 
 	# Every root task reports its start and finish, with one writer task per section
 	started_nodes = [
@@ -210,9 +159,9 @@ def test_run_streams_node_field_and_message_events(
 def test_a_second_run_on_the_same_thread_replaces_the_section_texts(writer_model: FakeChatModel):
 	with create_client(create_planner_model(), writer_model) as client:
 		with client.websocket_connect("/connection") as websocket:
-			create_run(websocket, run_id="run-1")
+			create_run(websocket, run_id=RUN_ID)
 			first_run_events = receive_run_events(websocket)
-			create_run(websocket, run_id="run-2", topic="snow")
+			create_run(websocket, run_id=SECOND_RUN_ID, topic="snow")
 			second_run_events = receive_run_events(websocket)
 
 	assert (
@@ -399,7 +348,7 @@ def test_steer_text_reaches_every_writer(writer_model: FakeChatModel):
 			websocket.send_json(
 				{
 					"type": "run-steer",
-					"run_id": "run-1",
+					"run_id": RUN_ID,
 					"data": {"steer_text": "write for children"},
 				}
 			)
@@ -418,7 +367,7 @@ def test_cancel_ends_the_run_with_a_cancelled_status(writer_model: FakeChatModel
 			create_run(websocket)
 			while websocket.receive_json()["type"] != "field-start":
 				pass
-			websocket.send_json({"type": "run-cancel", "run_id": "run-1"})
+			websocket.send_json({"type": "run-cancel", "run_id": RUN_ID})
 			server_events = receive_run_events(websocket)
 
 	assert server_events[-1]["type"] == "run-finish"
@@ -434,7 +383,7 @@ def test_a_new_connection_replays_the_events_it_missed(writer_model: FakeChatMod
 
 		with client.websocket_connect("/connection") as websocket:
 			websocket.send_json(
-				{"type": "run-replay", "run_id": "run-1", "data": {"after_sequence": 5}}
+				{"type": "run-replay", "run_id": RUN_ID, "data": {"after_sequence": 5}}
 			)
 			replayed_events = receive_run_events(websocket)
 
@@ -447,11 +396,13 @@ def test_a_new_connection_replays_the_events_it_missed(writer_model: FakeChatMod
 
 
 def test_the_server_refuses_to_start_when_a_graph_cannot_be_built():
-	def get_graph_definition(graph_name: str) -> GraphDefinition:
+	@asynccontextmanager
+	async def open_server_dependencies() -> AsyncGenerator[ServerDependencies]:
 		raise MissingApiKeyError("TAVILY_API_KEY is not set")
+		yield
 
 	with pytest.raises(MissingApiKeyError, match="TAVILY_API_KEY"):
-		with TestClient(create_app(get_graph_definition)):
+		with TestClient(create_app(open_server_dependencies)):
 			pass
 
 
@@ -463,17 +414,17 @@ def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
 
 	with create_client(planner_model, writer_model) as client:
 		with client.websocket_connect("/connection") as websocket:
-			create_run(websocket, run_id="run-1")
-			create_run(websocket, run_id="run-2")
+			create_run(websocket, run_id=RUN_ID)
+			create_run(websocket, run_id=SECOND_RUN_ID)
 			first_run_events = receive_run_events(websocket)
 
 			# A run can start again once the first run has finished
-			create_run(websocket, run_id="run-3")
+			create_run(websocket, run_id=THIRD_RUN_ID)
 			third_run_events = receive_run_events(websocket)
 
 	connection_errors = events_of_type(first_run_events, "connection-error")
 	assert len(connection_errors) == 1
-	assert connection_errors[0]["run_id"] == "run-2"
+	assert connection_errors[0]["run_id"] == SECOND_RUN_ID
 	assert "already has 1 runs in progress" in connection_errors[0]["data"]["error_message"]
 	assert first_run_events[-1]["data"]["run_status"] == "completed"
 	assert third_run_events[-1]["data"]["run_status"] == "completed"
@@ -493,16 +444,18 @@ def test_an_open_connection_does_not_keep_a_dropped_run(
 			# Reference the run weakly once its first run event shows it has started
 			assert websocket.receive_json()["type"] == "run-start"
 			run_registry = client.app.state.run_registry
-			followed_run = weakref.ref(run_registry.get_run("run-1"))
+			followed_run = weakref.ref(run_registry.get_run(UUID(RUN_ID)))
 			receive_run_events(websocket)
 
 			# Wait for the run registry to drop the finished run while the connection stays open
 			drop_deadline = time.monotonic() + 2
-			while run_registry.get_run("run-1") is not None and time.monotonic() < drop_deadline:
+			while (
+				run_registry.get_run(UUID(RUN_ID)) is not None and time.monotonic() < drop_deadline
+			):
 				time.sleep(0.01)
 			gc.collect()
 
-			assert run_registry.get_run("run-1") is None
+			assert run_registry.get_run(UUID(RUN_ID)) is None
 			assert followed_run() is None
 
 
@@ -522,30 +475,30 @@ def test_malformed_structured_output_ends_the_run_with_an_error(writer_model: Fa
 	("client_event", "expected_error"),
 	[
 		("not json", "invalid client event"),
-		({"type": "run-delete", "run_id": "run-1", "data": {}}, "invalid client event"),
+		({"type": "run-delete", "run_id": RUN_ID, "data": {}}, "invalid client event"),
 		(
 			{
 				"type": "run-create",
-				"run_id": "run-1",
-				"data": {"graph_name": "poem", "thread_id": "thread-1", "graph_input": {}},
+				"run_id": RUN_ID,
+				"data": {"graph_name": "poem", "thread_id": THREAD_ID, "graph_input": {}},
 			},
 			"no graph named 'poem'",
 		),
 		(
 			{
 				"type": "run-create",
-				"run_id": "run-1",
+				"run_id": RUN_ID,
 				"data": {
 					"graph_name": "article",
-					"thread_id": "thread-1",
+					"thread_id": THREAD_ID,
 					"graph_input": {"topic": ""},
 				},
 			},
 			"invalid graph_input",
 		),
 		(
-			{"type": "run-steer", "run_id": "run-9", "data": {"steer_text": "faster"}},
-			"no run with run_id 'run-9'",
+			{"type": "run-steer", "run_id": UNKNOWN_RUN_ID, "data": {"steer_text": "faster"}},
+			f"no run with run_id '{UNKNOWN_RUN_ID}'",
 		),
 	],
 )

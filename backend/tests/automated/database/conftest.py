@@ -7,6 +7,7 @@ from uuid import UUID
 import psycopg
 import pytest
 
+from app.database.checkpointer import open_checkpointer
 from app.database.database import Database
 from app.database.table_row import create_row_id
 from app.database.users import create_user
@@ -85,3 +86,17 @@ async def other_owner_id(database: Database) -> AsyncGenerator[UUID]:
 	user_id = await create_test_user(database)
 	yield user_id
 	await delete_test_user(database, user_id)
+
+
+# ------------------------------------------------------------------
+# Threads
+# ------------------------------------------------------------------
+
+
+# Name a thread for the test, and delete the checkpoints LangGraph kept for it afterwards
+@pytest.fixture
+async def thread_id(database: Database) -> AsyncGenerator[UUID]:
+	thread_id = create_row_id()
+	yield thread_id
+	checkpointer = await open_checkpointer(database)
+	await checkpointer.adelete_thread(str(thread_id))

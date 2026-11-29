@@ -1,12 +1,18 @@
-"""List every graph the server can run, building each one the first time it is asked for."""
+"""List every graph the server can run, and build any of them by name."""
 
-from collections.abc import Callable
-from functools import cache
+from typing import Protocol
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from app.graphs.article.graph import ARTICLE_GRAPH_NAME, build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
 
-_GRAPH_DEFINITION_BUILDERS: dict[str, Callable[[], GraphDefinition]] = {
+
+class GraphDefinitionBuilder(Protocol):
+	def __call__(self, *, checkpointer: BaseCheckpointSaver | None = None) -> GraphDefinition: ...
+
+
+_GRAPH_DEFINITION_BUILDERS: dict[str, GraphDefinitionBuilder] = {
 	ARTICLE_GRAPH_NAME: build_article_graph_definition,
 }
 
@@ -17,10 +23,11 @@ class UnknownGraphError(KeyError):
 	pass
 
 
-# Return the graph definition with this name, building it on first use
-@cache
-def get_graph_definition(graph_name: str) -> GraphDefinition:
-	build_graph_definition = _GRAPH_DEFINITION_BUILDERS.get(graph_name)
-	if build_graph_definition is None:
+# Build the graph definition with this name, which keeps its checkpoints in the given checkpointer
+def build_graph_definition(
+	graph_name: str, checkpointer: BaseCheckpointSaver | None = None
+) -> GraphDefinition:
+	graph_definition_builder = _GRAPH_DEFINITION_BUILDERS.get(graph_name)
+	if graph_definition_builder is None:
 		raise UnknownGraphError(graph_name)
-	return build_graph_definition()
+	return graph_definition_builder(checkpointer=checkpointer)

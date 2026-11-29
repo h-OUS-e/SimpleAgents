@@ -1,45 +1,33 @@
 <script lang="ts">
 	import StreamingText from '#lib/components/StreamingText.svelte';
-	import type { RunState, TaskState } from '#lib/run_state/run_state.svelte.ts';
 
-	import { planner_node_name, writer_node_name, type ArticleOutline } from './article_outline';
+	import type { Manuscript } from './article_manuscript';
 
 	type Props = {
-		run_state: RunState;
+		manuscript: Manuscript;
 	};
 
-	let { run_state }: Props = $props();
+	let { manuscript }: Props = $props();
 
-	const planner_task = $derived(run_state.tasks_of_node(planner_node_name).at(0));
-	const outline = $derived((planner_task?.structured_output ?? {}) as ArticleOutline);
-
-	// Return the writer task that was sent the section at this position
-	function find_writer_task(section_index: number): TaskState | undefined {
-		return run_state
-			.tasks_of_node(writer_node_name)
-			.find((task) => task.task_input?.section_index === section_index);
-	}
+	const outline = $derived(manuscript.outline);
 </script>
 
 <article class="manuscript">
 	<!-- Show the title as the planner writes it -->
 	{#if outline.title !== undefined}
 		<h1>
-			<StreamingText
-				text={outline.title}
-				is_open={planner_task?.is_field_open(['title']) ?? false}
-			/>
+			<StreamingText text={outline.title} is_open={manuscript.is_field_open(['title'])} />
 		</h1>
 	{/if}
 
 	<!-- Show each section: its heading, the planner's key points beside it, and the writer's text -->
 	{#each outline.sections ?? [] as section, section_index (section_index)}
-		{@const writer_task = find_writer_task(section_index)}
-		<section class:is_being_written={writer_task !== undefined && !writer_task.is_finished}>
+		{@const manuscript_section = manuscript.sections[section_index]}
+		<section class:is_being_written={manuscript_section?.is_being_written ?? false}>
 			<h2>
 				<StreamingText
 					text={section.heading ?? ''}
-					is_open={planner_task?.is_field_open(['sections', section_index, 'heading']) ?? false}
+					is_open={manuscript.is_field_open(['sections', section_index, 'heading'])}
 				/>
 			</h2>
 
@@ -48,20 +36,23 @@
 					<li>
 						<StreamingText
 							text={key_point}
-							is_open={planner_task?.is_field_open([
+							is_open={manuscript.is_field_open([
 								'sections',
 								section_index,
 								'key_points',
 								key_point_index
-							]) ?? false}
+							])}
 						/>
 					</li>
 				{/each}
 			</ul>
 
-			{#if writer_task}
+			{#if manuscript_section?.section_text !== undefined}
 				<p class="section_text">
-					<StreamingText text={writer_task.message_text} is_open={!writer_task.is_finished} />
+					<StreamingText
+						text={manuscript_section.section_text}
+						is_open={manuscript_section.is_being_written}
+					/>
 				</p>
 			{/if}
 		</section>

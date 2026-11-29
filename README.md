@@ -1,6 +1,6 @@
 # SimpleAgents
 
-A small, reusable structure for building multi-agent systems with LangGraph. Agents return structured output that streams to the browser field by field, over a WebSocket connection that survives drops.
+A small, reusable structure for building multi-agent systems with LangGraph. Agents return structured output that streams to the browser field by field, over a WebSocket connection that survives drops. Threads, runs and checkpoints are kept in Postgres, so a thread is still there after the server restarts.
 
 The example graph, `article`, plans an outline with one agent that can search the web, writes every section in parallel with a second agent, and joins the sections in a node that calls no model.
 
@@ -80,14 +80,16 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/streaming/field_parser.py` | The single-pass parser that turns streamed JSON into field events |
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
 | `backend/app/adapters/` | Client events to graph input, graph events to server events |
-| `backend/app/api/` | The connection endpoint and the runs in progress |
-| `backend/app/database/` | The pool of database connections, owner transactions, and one module per table |
+| `backend/app/api/` | The connection endpoint, the HTTP routes for saved threads and runs, and the runs in progress |
+| `backend/app/run_history.py` | What is saved about threads and runs, and the interface the api layer saves through |
+| `backend/app/database/` | The pools of database connections, owner transactions, one module per table, the Postgres run history, and the checkpointer |
 | `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
 | `backend/app/middleware/` | Steering, the tool call limit, and what happens when a tool fails |
 | `backend/app/graphs/article/` | The example graph, its agents and their prompts |
 | `frontend/src/lib/connection/` | The WebSocket connection, with reconnection |
 | `frontend/src/lib/run_state/` | What the page shows for a run, built from server events |
+| `frontend/src/lib/run_history/` | The saved threads and runs, read over the HTTP routes |
 | `frontend/src/lib/tools/` | What each tool returns for the frontend |
 | `frontend/src/routes/` | The article page |
 
@@ -104,11 +106,13 @@ tool-finish  or  tool-error
 ## Add a graph
 
 1. Create `backend/app/graphs/<graph_name>/` with `graph.py`, `state.py`, `nodes.py`, and one folder per agent under `agents/`.
-2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`.
+2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take a `checkpointer` argument and pass it to `compile`, since the server hands every graph the Postgres checkpointer.
 3. Add the graph to `backend/app/graphs/registry.py`.
 4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
 
-The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`.
+The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`. Every run is saved with its graph input and graph output. Read them back with `list_threads(graph_name)` and `list_runs(thread_id)` from `frontend/src/lib/run_history/`, and show the threads with the `ThreadList` component.
+
+A saved run can only show what `build_graph_output` reported, so put in the graph output everything a page needs to show the run again.
 
 ## Add a tool
 
@@ -151,6 +155,10 @@ A table's columns are also stated by its row model in `backend/app/database/<tab
 - Steering reaches an agent before its next model call. It does not interrupt a model call that is already generating.
 - The tool call limit counts each tool of an agent separately. LangChain's limit across all tools would also count the structured output, which is a tool call under the tool strategy.
 - A tool cannot report progress while it executes. LangGraph emits `tool-output-delta` for that, and no server event carries it yet.
-- Checkpoints and kept run events live in memory and are lost when the server restarts. Postgres holds only the users, threads and runs tables so far, and nothing writes threads or runs yet.
+- Kept run events live in memory and are lost when the server restarts. A saved run shows its graph output, but its streaming cannot be replayed.
+- A run still in progress when the server stops is saved as cancelled. If the server is killed instead, the run is saved as failed the next time it starts.
+- Run the backend as one instance. Runs live in its memory, and a starting instance fails every run it finds in progress.
+- The list of threads returns the `MAX_LISTED_THREADS` used last and has no paging.
+- Checkpoints are deleted only with their thread. LangGraph adds several for every run, and nothing trims them.
 - On Windows, start uvicorn with `--reload` or with `--loop asyncio:SelectorEventLoop`. Without either, uvicorn picks an event loop on which psycopg cannot open a database connection, and the server stops with an error that says so.
 - The backend has no sign-in yet. One fixed local user, `LOCAL_USER_ID` in `backend/app/config.py`, owns every row.

@@ -8,6 +8,7 @@ Rules for adding or changing an event:
 """
 
 from typing import Annotated, Any, Literal, get_args
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -31,19 +32,19 @@ class EmptyData(EventModel):
 
 class RunCreateData(EventModel):
 	graph_name: str
-	thread_id: str
+	thread_id: UUID
 	graph_input: dict[str, Any]
 
 
 class RunCreateEvent(EventModel):
 	type: Literal["run-create"] = "run-create"
-	run_id: str
+	run_id: UUID
 	data: RunCreateData
 
 
 class RunCancelEvent(EventModel):
 	type: Literal["run-cancel"] = "run-cancel"
-	run_id: str
+	run_id: UUID
 	data: EmptyData = Field(default_factory=EmptyData)
 
 
@@ -53,7 +54,7 @@ class RunSteerData(EventModel):
 
 class RunSteerEvent(EventModel):
 	type: Literal["run-steer"] = "run-steer"
-	run_id: str
+	run_id: UUID
 	data: RunSteerData
 
 
@@ -63,7 +64,7 @@ class RunReplayData(EventModel):
 
 class RunReplayEvent(EventModel):
 	type: Literal["run-replay"] = "run-replay"
-	run_id: str
+	run_id: UUID
 	data: RunReplayData
 
 
@@ -81,7 +82,7 @@ client_event_validator: TypeAdapter[ClientEvent] = TypeAdapter(ClientEvent)
 
 class RunStartData(EventModel):
 	graph_name: str
-	thread_id: str
+	thread_id: UUID
 
 
 class RunFinishData(EventModel):
@@ -171,7 +172,7 @@ class ConnectionErrorData(EventModel):
 
 
 class RunEventModel(EventModel):
-	run_id: str
+	run_id: UUID
 	sequence: int
 
 
@@ -247,7 +248,7 @@ class ToolErrorEvent(RunEventModel):
 
 class ConnectionErrorEvent(EventModel):
 	type: Literal["connection-error"] = "connection-error"
-	run_id: str | None = None
+	run_id: UUID | None = None
 	data: ConnectionErrorData
 
 
@@ -293,6 +294,6 @@ _RUN_EVENT_MODEL_BY_DATA: dict[type[EventModel], type[RunEventModel]] = {
 
 
 # Wrap event data in the run event model that belongs to it
-def build_run_event(run_id: str, sequence: int, data: RunEventData) -> RunEvent:
+def build_run_event(run_id: UUID, sequence: int, data: RunEventData) -> RunEvent:
 	run_event_model = _RUN_EVENT_MODEL_BY_DATA[type(data)]
 	return run_event_model(run_id=run_id, sequence=sequence, data=data)

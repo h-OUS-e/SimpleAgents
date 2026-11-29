@@ -1,8 +1,8 @@
-"""Hold the pool of database connections and open the transactions every query runs in."""
+"""Hold the pools of database connections and open the transactions every query runs in."""
 
 import asyncio
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import UUID
 
@@ -17,6 +17,9 @@ from app.config import (
 )
 
 DATABASE_URL_NAME = "DATABASE_URL"
+
+# Names the Postgres schema in which LangGraph keeps its checkpoint tables
+CHECKPOINT_SCHEMA_NAME = "langgraph"
 
 DatabaseConnection = AsyncConnection[DictRow]
 
@@ -57,38 +60,59 @@ def check_event_loop() -> None:
 		)
 
 
+# Point a database connection at the schema LangGraph keeps its checkpoint tables in
+async def use_checkpoint_schema(database_connection: DatabaseConnection) -> None:
+	await database_connection.execute(f"set search_path to {CHECKPOINT_SCHEMA_NAME}")
+
+
+# Create a pool that stays closed until the database opens it
+def create_database_connection_pool(
+	database_url: str,
+	configure: Callable[[DatabaseConnection], Awaitable[None]] | None = None,
+) -> AsyncConnectionPool[DatabaseConnection]:
+	return AsyncConnectionPool(
+		database_url,
+		min_size=DATABASE_CONNECTION_POOL_MIN_SIZE,
+		max_size=DATABASE_CONNECTION_POOL_MAX_SIZE,
+		open=False,
+		configure=configure,
+		# Commit outside a transaction and return rows as dicts, as LangGraph requires
+		kwargs={"autocommit": True, "row_factory": dict_row},
+	)
+
+
 class Database:
-	"""Share one pool of database connections and open every transaction on it.
+	"""Hold the pools of database connections and open every transaction of the backend.
 
 	An owner transaction acts for one user, and Postgres hides every row that user does not
-	own. A backend transaction acts for no user and reads every row.
+	own. A backend transaction acts for no user and reads every row. LangGraph keeps its
+	checkpoints through a pool of its own, which reads the checkpoint schema.
 	"""
 
 	def __init__(self, database_url: str) -> None:
-		self._database_connection_pool: AsyncConnectionPool[DatabaseConnection] = (
-			AsyncConnectionPool(
-				database_url,
-				min_size=DATABASE_CONNECTION_POOL_MIN_SIZE,
-				max_size=DATABASE_CONNECTION_POOL_MAX_SIZE,
-				open=False,
-				# Commit outside a transaction and return rows as dicts, as LangGraph also requires
-				kwargs={"autocommit": True, "row_factory": dict_row},
-			)
+		self._database_connection_pool = create_database_connection_pool(database_url)
+
+		# Keep the database connections LangGraph uses apart, since they read another schema
+		self.checkpoint_database_connection_pool = create_database_connection_pool(
+			database_url, configure=use_checkpoint_schema
 		)
 
 	# ------------------------------------------------------------------
-	# Pool
+	# Pools
 	# ------------------------------------------------------------------
 
-	# Open the pool and wait for the database to answer, so a wrong address fails here
+	# Open both pools and wait for the database to answer, so a wrong address fails here
 	async def open(self, open_timeout_seconds: float = DATABASE_OPEN_TIMEOUT_SECONDS) -> None:
 		check_event_loop()
 
 		try:
 			await self._database_connection_pool.open(wait=True, timeout=open_timeout_seconds)
+			await self.checkpoint_database_connection_pool.open(
+				wait=True, timeout=open_timeout_seconds
+			)
 		except BaseException as error:
-			# Stop the pool from retrying in the background after the failure is reported
-			await self._database_connection_pool.close()
+			# Stop the pools from retrying in the background after the failure is reported
+			await self.close()
 
 			if isinstance(error, PoolTimeout):
 				raise UnreachableDatabaseError(
@@ -97,9 +121,10 @@ class Database:
 				) from error
 			raise
 
-	# Close every database connection of the pool
+	# Close every database connection of both pools
 	async def close(self) -> None:
 		await self._database_connection_pool.close()
+		await self.checkpoint_database_connection_pool.close()
 
 	# ------------------------------------------------------------------
 	# Transactions

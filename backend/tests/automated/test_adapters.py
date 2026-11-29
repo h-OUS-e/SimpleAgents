@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import UUID
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -223,8 +224,8 @@ def test_other_graph_events_are_dropped():
 
 def create_run_create_event(graph_input: dict[str, Any]) -> RunCreateEvent:
 	return RunCreateEvent(
-		run_id="run-1",
-		data=RunCreateData(graph_name="article", thread_id="thread-1", graph_input=graph_input),
+		run_id=UUID(int=1),
+		data=RunCreateData(graph_name="article", thread_id=UUID(int=101), graph_input=graph_input),
 	)
 
 

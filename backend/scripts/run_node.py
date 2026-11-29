@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from dotenv import load_dotenv
 from langgraph.graph import END, START, StateGraph
@@ -21,13 +22,13 @@ from pydantic import TypeAdapter
 
 from app.adapters.graph_event_adapter import GraphEventAdapter
 from app.events import build_run_event
-from app.graphs.registry import UnknownGraphError, get_graph_definition
+from app.graphs.registry import UnknownGraphError, build_graph_definition
 from app.graphs.run_context import RunContext
 
 NODE_INPUTS_PATH = Path(__file__).resolve().parent / "node_inputs"
 
 # Names the run in every printed run event, since no client event supplies a run id here
-RUN_ID = "run_node"
+RUN_ID = UUID(int=0)
 
 
 # Build a graph holding only this node, compiled with the stream transformers of its graph
@@ -97,7 +98,7 @@ if __name__ == "__main__":
 
 	# Find the graph and check that it has the node
 	try:
-		graph = get_graph_definition(arguments.graph_name).graph
+		graph = build_graph_definition(arguments.graph_name).graph
 	except UnknownGraphError:
 		sys.exit(f"unknown graph: {arguments.graph_name}")
 	node_names = list(graph.builder.nodes)

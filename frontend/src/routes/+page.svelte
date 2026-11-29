@@ -4,13 +4,22 @@
 	import RunActivity from '#lib/components/RunActivity.svelte';
 	import RunEventLog from '#lib/components/RunEventLog.svelte';
 	import SearchWebHits from '#lib/components/SearchWebHits.svelte';
+	import ThreadList from '#lib/components/ThreadList.svelte';
 	import { connection_url } from '#lib/config.ts';
 	import { Connection } from '#lib/connection/connection.svelte.ts';
+	import {
+		delete_thread,
+		list_runs,
+		list_threads,
+		type SavedRun,
+		type SavedThread
+	} from '#lib/run_history/run_history.ts';
 	import type { RunState, TaskState, ToolCallState } from '#lib/run_state/run_state.svelte.ts';
 	import { RunStateRegistry } from '#lib/run_state/run_state_registry.svelte.ts';
 	import { search_web_tool_name } from '#lib/tools/search_web.ts';
 
 	import ArticleManuscript from './ArticleManuscript.svelte';
+	import { build_run_manuscript, build_saved_manuscript } from './article_manuscript';
 	import { planner_node_name, writer_node_name, type ArticleOutline } from './article_outline';
 
 	const article_graph_name = 'article';
@@ -18,16 +27,33 @@
 	const connection = new Connection(connection_url);
 	const run_state_registry = new RunStateRegistry(connection);
 
-	// Keep one thread for the page, so every run continues the same conversation
-	const thread_id = crypto.randomUUID();
+	// Keep one thread until the person opens another or starts a new one, so runs continue it
+	let thread_id = $state<string>(crypto.randomUUID());
 
 	let topic = $state('');
 	let steer_text = $state('');
 	let run_state = $state<RunState | null>(null);
 	let has_copied_article = $state(false);
 
+	// Hold the saved threads of the article graph, and the saved run the sheet shows
+	let saved_threads = $state<SavedThread[]>([]);
+	let open_saved_run = $state<SavedRun | null>(null);
+	let run_history_error_message = $state<string | null>(null);
+
 	const is_running = $derived(run_state?.status === 'running');
-	const article_text = $derived(run_state?.graph_output?.article_text as string | undefined);
+	const has_run_started = $derived((run_state?.last_sequence ?? 0) > 0);
+	const graph_output = $derived(run_state ? run_state.graph_output : open_saved_run?.graph_output);
+	const article_text = $derived(graph_output?.article_text as string | undefined);
+	const manuscript = $derived.by(() => {
+		if (run_state) return build_run_manuscript(run_state);
+		return open_saved_run ? build_saved_manuscript(open_saved_run) : null;
+	});
+
+	// Reload the saved threads when a run starts and when it ends, since both change the list
+	$effect(() => {
+		void [has_run_started, run_state?.status];
+		void load_threads();
+	});
 
 	onMount(() => {
 		connection.open();
@@ -42,9 +68,65 @@
 		submit_event.preventDefault();
 		if (!topic.trim() || is_running) return;
 		has_copied_article = false;
+		open_saved_run = null;
 		run_state = run_state_registry.create_run(article_graph_name, thread_id, {
 			topic: topic.trim()
 		});
+	}
+
+	// Read the saved threads from the backend, keeping its reason when it cannot answer
+	async function load_threads(): Promise<void> {
+		try {
+			saved_threads = await list_threads(article_graph_name);
+			run_history_error_message = null;
+		} catch (error) {
+			run_history_error_message = (error as Error).message;
+		}
+	}
+
+	// Return the topic a saved thread was last asked to write about
+	function describe_thread(thread: SavedThread): string {
+		return (thread.latest_run?.graph_input.topic as string | undefined) ?? 'Untitled article';
+	}
+
+	// Show the newest article of a saved thread, and continue that thread with the next run
+	async function open_thread(thread: SavedThread): Promise<void> {
+		try {
+			const saved_runs = await list_runs(thread.thread_id);
+			thread_id = thread.thread_id;
+			topic = describe_thread(thread);
+			run_state = null;
+			has_copied_article = false;
+			open_saved_run =
+				saved_runs.find((saved_run) => saved_run.graph_output !== null) ?? saved_runs.at(0) ?? null;
+			run_history_error_message = null;
+		} catch (error) {
+			run_history_error_message = (error as Error).message;
+		}
+	}
+
+	// Clear the page and name a new thread, so the next run starts a new article
+	function start_new_thread(): void {
+		thread_id = crypto.randomUUID();
+		topic = '';
+		run_state = null;
+		open_saved_run = null;
+		has_copied_article = false;
+	}
+
+	// Delete a saved thread once the person confirms, since its article cannot be brought back
+	async function remove_thread(thread: SavedThread): Promise<void> {
+		if (!confirm(`Delete "${describe_thread(thread)}"? Its article cannot be brought back.`)) {
+			return;
+		}
+
+		try {
+			await delete_thread(thread.thread_id);
+			if (thread.thread_id === thread_id) start_new_thread();
+			await load_threads();
+		} catch (error) {
+			run_history_error_message = (error as Error).message;
+		}
 	}
 
 	// Send the guidance in the form to the run in progress
@@ -152,7 +234,38 @@
 
 				<RunEventLog {run_state} />
 			</section>
+		{:else if article_text}
+			<button type="button" class="secondary" onclick={copy_article}>
+				{has_copied_article ? 'Article copied' : 'Copy article'}
+			</button>
 		{/if}
+
+		<!-- List the saved articles, and let the person open one, delete one, or start a new one -->
+		<section class="saved_threads" aria-label="Past articles">
+			<div class="saved_threads_heading">
+				<p class="label">Past articles</p>
+				<button type="button" class="secondary" disabled={is_running} onclick={start_new_thread}>
+					New article
+				</button>
+			</div>
+
+			{#if saved_threads.length > 0}
+				<ThreadList
+					threads={saved_threads}
+					open_thread_id={thread_id}
+					{describe_thread}
+					is_disabled={is_running}
+					on_open={open_thread}
+					on_delete={remove_thread}
+				/>
+			{:else}
+				<p class="hint">Articles you write are kept here.</p>
+			{/if}
+
+			{#if run_history_error_message}
+				<p class="problem">Past articles could not be read: {run_history_error_message}</p>
+			{/if}
+		</section>
 
 		{#if run_state_registry.connection_error_message}
 			<p class="problem">
@@ -172,8 +285,12 @@
 	</aside>
 
 	<main class="sheet">
-		{#if run_state}
-			<ArticleManuscript {run_state} />
+		{#if manuscript}
+			<ArticleManuscript {manuscript} />
+		{:else if open_saved_run}
+			<p class="empty_sheet">
+				No run of this article finished its outline. Write it again to try once more.
+			</p>
 		{:else}
 			<p class="empty_sheet">
 				Enter a topic. The outline appears here one field at a time, then every section is written
@@ -222,7 +339,8 @@
 		gap: var(--space-2);
 	}
 
-	label {
+	label,
+	.label {
 		font-weight: 600;
 	}
 
@@ -267,6 +385,20 @@
 		gap: var(--space-4);
 		padding-top: var(--space-4);
 		border-top: 1px solid var(--color-rule);
+	}
+
+	.saved_threads {
+		display: grid;
+		gap: var(--space-3);
+		padding-top: var(--space-4);
+		border-top: 1px solid var(--color-rule);
+	}
+
+	.saved_threads_heading {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
 	}
 
 	.problem {

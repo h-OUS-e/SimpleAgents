@@ -15,7 +15,6 @@ from app.graphs.article.agents.planner.agent import (
 from app.graphs.article.agents.writer.agent import WRITER_AGENT_NAME, create_writer_node
 from app.graphs.article.nodes import assemble_article, start_section_writers
 from app.graphs.article.state import ArticleGraphInput, ArticleState
-from app.graphs.checkpointer import get_checkpointer
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
 from app.middleware.tool_calls import load_agent_max_tool_calls
@@ -27,11 +26,19 @@ ARTICLE_GRAPH_NAME = "article"
 ASSEMBLE_NODE_NAME = "assemble"
 
 
-# Report the finished article and its outline when a run ends
+# Report the finished article, its outline, and the text of each section when a run ends
 def build_article_graph_output(final_state: dict[str, Any]) -> dict[str, Any]:
+	outline = final_state.get("outline")
+	section_texts = final_state.get("section_texts", {})
+	section_count = len(outline["sections"]) if outline else 0
+
 	return {
 		"article_text": final_state.get("article_text", ""),
-		"outline": final_state.get("outline"),
+		"outline": outline,
+		# List the section texts in outline order, since JSON cannot key them by position
+		"section_texts": [
+			section_texts.get(section_index, "") for section_index in range(section_count)
+		],
 	}
 
 
@@ -46,7 +53,7 @@ def build_article_graph_definition(
 	Args:
 		planner_model: The chat model of the planner agent. Loaded from config.py when omitted.
 		writer_model: The chat model of the writer agent. Loaded from config.py when omitted.
-		checkpointer: Where checkpoints are kept. The shared checkpointer when omitted.
+		checkpointer: Where checkpoints are kept. The graph keeps none when omitted.
 		search_web_tool: The tool the planner searches the web with. Created when omitted.
 
 	Returns:
@@ -79,7 +86,7 @@ def build_article_graph_definition(
 
 	# Compile with the transformers that publish node, field, and tool events
 	graph = graph_builder.compile(
-		checkpointer=checkpointer or get_checkpointer(),
+		checkpointer=checkpointer,
 		transformers=create_stream_transformers(
 			{PLANNER_AGENT_NAME: ArticleOutline}, planner_tools
 		),

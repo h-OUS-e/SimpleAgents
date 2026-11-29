@@ -2,7 +2,8 @@
 
 import asyncio
 import weakref
-from collections.abc import Callable
+from collections.abc import Mapping
+from uuid import UUID
 
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
@@ -21,7 +22,6 @@ from app.events import (
 	client_event_validator,
 )
 from app.graphs.graph_definition import GraphDefinition
-from app.graphs.registry import UnknownGraphError
 
 
 class Connection:
@@ -35,11 +35,13 @@ class Connection:
 		self,
 		websocket: WebSocket,
 		run_registry: RunRegistry,
-		get_graph_definition: Callable[[str], GraphDefinition],
+		graph_definitions: Mapping[str, GraphDefinition],
+		owner_id: UUID,
 	) -> None:
 		self._websocket = websocket
+		self._owner_id = owner_id
 		self._run_registry = run_registry
-		self._get_graph_definition = get_graph_definition
+		self._graph_definitions = graph_definitions
 		self._unsent_server_events: asyncio.Queue[str] = asyncio.Queue()
 
 		# Reference followed runs weakly, so only the run registry decides how long a run is kept
@@ -70,7 +72,7 @@ class Connection:
 		self._unsent_server_events.put_nowait(server_event.model_dump_json())
 
 	# Queue a connection error for a client event the server could not act on
-	def _queue_connection_error(self, error_message: str, run_id: str | None = None) -> None:
+	def _queue_connection_error(self, error_message: str, run_id: UUID | None = None) -> None:
 		self._queue_server_event(
 			ConnectionErrorEvent(
 				run_id=run_id, data=ConnectionErrorData(error_message=error_message)
@@ -106,8 +108,9 @@ class Connection:
 			self._create_run(client_event)
 			return
 
+		# Treat the run of another user as unknown, so a run id reveals nothing about it
 		run = self._run_registry.get_run(client_event.run_id)
-		if run is None:
+		if run is None or run.owner_id != self._owner_id:
 			raise ClientEventError(f"no run with run_id '{client_event.run_id}'")
 
 		if isinstance(client_event, RunCancelEvent):
@@ -120,10 +123,9 @@ class Connection:
 	# Start the run a `run-create` client event asks for and follow it from its first event
 	def _create_run(self, run_create_event: RunCreateEvent) -> None:
 		graph_name = run_create_event.data.graph_name
-		try:
-			graph_definition = self._get_graph_definition(graph_name)
-		except UnknownGraphError:
-			raise ClientEventError(f"no graph named '{graph_name}'") from None
+		graph_definition = self._graph_definitions.get(graph_name)
+		if graph_definition is None:
+			raise ClientEventError(f"no graph named '{graph_name}'")
 
 		graph_input = build_graph_input(run_create_event, graph_definition)
 		try:
@@ -132,6 +134,7 @@ class Connection:
 				graph_definition,
 				run_create_event.data.thread_id,
 				graph_input,
+				self._owner_id,
 			)
 		except ValueError as run_error:
 			raise ClientEventError(str(run_error)) from run_error
