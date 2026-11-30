@@ -11,9 +11,9 @@ import pytest
 
 from app.database.checkpointer import open_checkpointer
 from app.database.database import Database
-from app.database.table_row import create_row_id
-from app.database.users import create_user
-from app.file_bucket import FileBucket, FileBucketSettings
+from app.database.file_bucket import FileBucket, FileBucketSettings
+from app.database.tables.table_row import create_row_id
+from app.database.tables.users import create_user
 
 # Names the database of `supabase start`, so a test can never write to a hosted database
 LOCAL_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"

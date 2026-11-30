@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, statu
 
 from app.api.connection import Connection
 from app.api.server_dependencies import ServerDependencies
-from app.authenticator import AuthenticationError
-from app.run_history import RunHistoryError, SavedRun, SavedThread
-from app.sign_in import SignInSettings
+from app.database.run_history import RunHistoryError, SavedRun, SavedThread
+from app.sign_in.authenticator import AuthenticationError
+from app.sign_in.sign_in_settings import SignInSettings
 
 router = APIRouter()
 

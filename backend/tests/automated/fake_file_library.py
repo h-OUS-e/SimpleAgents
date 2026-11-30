@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from app.config import EMBEDDED_FILE_CONTENT_TYPES, MAX_SIMILAR_FILES
-from app.file_embedder import FileEmbedder
-from app.file_library import FileLibraryError, SavedFile, SimilarFile
+from app.database.file_embedder import FileEmbedder
+from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
 from app.ports.file_storage import FileContent
 from tests.automated.fake_file_embedder import FakeFileEmbedder
 

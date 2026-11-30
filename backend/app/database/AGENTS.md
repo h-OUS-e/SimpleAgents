@@ -22,7 +22,7 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 
 ## Modules
 
-- Give each table one module, `backend/app/database/<table_name>.py`, that holds its row model and its query functions.
+- Give each table one module, `backend/app/database/tables/<table_name>.py`, that holds its row model and its query functions.
 - State every column in the row model as one field, and extend `OwnedTableRow`. Read rows with `select *` and `class_row(<RowModel>)`, so a column the row model lacks fails at once.
 - Take `database_connection` as the first argument of a query function, and leave the transaction to the caller. One transaction can then hold several writes that belong together.
 - Write no owner filter in a query. The policies return only the rows of the owner the transaction names.
@@ -33,4 +33,6 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 ## Who reaches the database
 
 - Keep `backend/app/graphs/`, `backend/app/tools/`, `backend/app/middleware/` and `backend/app/ports/` free of any import of `app.database`. A graph gets stored data in its graph input or through a port, as "Add a port" in the README describes. `backend/tests/automated/test_database_imports.py` fails when one of those folders imports it.
-- Give the api layer an interface when it needs stored data: a `Protocol` in `backend/app/<name>.py`, its `Postgres<Name>` here, and a `Fake<Name>` in `backend/tests/automated/` that keeps the same rules in memory. `RunHistory` and `FileLibrary` are built this way, and every api test runs on the fakes.
+- Give the api layer an interface when it needs stored data: a `Protocol` in `backend/app/database/<name>.py`, its `Postgres<Name>` beside it in `postgres_<name>.py`, and a `Fake<Name>` in `backend/tests/automated/` that keeps the same rules in memory. `RunHistory` and `FileLibrary` are built this way, and every api test runs on the fakes.
+- Put an implementation that uses Postgres in a module of its own, named `postgres_<name>.py`. Any other implementation shares the module of its interface, the way `GoogleFileEmbedder` shares `file_embedder.py` with `FileEmbedder`.
+- Keep sign-in in `backend/app/sign_in/`, which follows the same two rules. `Authenticator` and `PostgresAuthenticator` are built this way.

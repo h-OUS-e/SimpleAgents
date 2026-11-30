@@ -3,13 +3,13 @@
 import httpx
 import pytest
 
-from app.database.table_row import create_row_id
-from app.file_bucket import (
+from app.database.file_bucket import (
 	FILE_BUCKET_URL_NAME,
 	FileBucket,
 	MissingFileBucketSettingError,
 	read_file_bucket_settings,
 )
+from app.database.tables.table_row import create_row_id
 
 FILE_BYTES = b"\x89PNG not a real image"
 

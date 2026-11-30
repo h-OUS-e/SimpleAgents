@@ -7,12 +7,12 @@ from fastapi.testclient import TestClient
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from app.api.server_dependencies import ServerDependencies
-from app.authenticator import Authenticator, LocalUserAuthenticator
-from app.file_library import FileLibrary
+from app.database.file_library import FileLibrary
+from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
 from app.main import create_app
-from app.run_history import RunHistory
-from app.sign_in import SignInSettings
+from app.sign_in.authenticator import Authenticator, LocalUserAuthenticator
+from app.sign_in.sign_in_settings import SignInSettings
 from tests.automated.fake_file_library import FakeFileLibrary
 from tests.automated.fake_run_history import FakeRunHistory
 

@@ -1,67 +1,38 @@
-"""Keep files as rows in Postgres and bytes in the file bucket, and embed them in the background."""
+"""Define what is saved about files, and the interface the api layer reaches them through."""
 
-import asyncio
-import logging
+from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
-from app.config import (
-	EMBEDDED_FILE_CONTENT_TYPES,
-	FILE_LINK_SECONDS,
-	MAX_FILES_EMBEDDED_PER_PASS,
-	MAX_LISTED_FILES,
-	MAX_SIMILAR_FILES,
-)
-from app.database import file_embeddings, files
-from app.database.database import Database
-from app.database.files import FileRow
-from app.database.table_row import create_row_id
-from app.file_bucket import FileBucket
-from app.file_embedder import FileEmbedder
-from app.file_library import FileLibraryError, SavedFile, SimilarFile
-from app.ports.file_storage import FileContent
+from pydantic import BaseModel
 
-logger = logging.getLogger(__name__)
+from app.database.tables.table_row import create_row_id
+from app.ports.file_storage import FileContent, MissingFileError
 
 
-# Describe a file row the way the api layer reports a saved file
-def build_saved_file(file: FileRow) -> SavedFile:
-	return SavedFile(
-		file_id=file.id,
-		content_type=file.content_type,
-		byte_size=file.byte_size,
-		file_name=file.file_name,
-		run_id=file.run_id,
-		created_at=file.created_at,
-		updated_at=file.updated_at,
-	)
+class SavedFile(BaseModel):
+	file_id: UUID
+	content_type: str
+	byte_size: int
+	file_name: str | None
+	# Names the run that made the file, or None for a file a user uploaded
+	run_id: UUID | None
+	created_at: datetime
+	updated_at: datetime
 
 
-# Return the file key of a file, which keeps the files of each owner under a prefix of their own
-def build_file_key(owner_id: UUID, file_id: UUID) -> str:
-	return f"{owner_id}/{file_id}"
+class SimilarFile(BaseModel):
+	saved_file: SavedFile
+	# Holds how alike the two files are, where 1 means their embeddings point the same way
+	similarity: float
 
 
-class PostgresFileLibrary:
-	"""Keep the row of each file in the files table and its bytes in the file bucket.
+class FileLibraryError(ValueError):
+	"""Report a file that the file library refuses to save or cannot search with."""
 
-	A saved file whose content type is embedded gets its embedding in a background task, so
-	saving never waits for the embedding model. A failed embedding leaves the file saved,
-	and `embed_missing_files` embeds it later.
-	"""
 
-	def __init__(
-		self, database: Database, file_bucket: FileBucket, file_embedder: FileEmbedder | None
-	) -> None:
-		self._database = database
-		self._file_bucket = file_bucket
-		self._file_embedder = file_embedder
-
-		# Hold every embedding in progress, so none is dropped before it has finished
-		self._embedding_tasks: set[asyncio.Task[None]] = set()
-
-	# ------------------------------------------------------------------
-	# Files
-	# ------------------------------------------------------------------
+class FileLibrary(Protocol):
+	"""Keep the files of every owner, each as bytes in a bucket and a row that describes them."""
 
 	async def save_file(
 		self,
@@ -72,178 +43,72 @@ class PostgresFileLibrary:
 		file_name: str | None = None,
 		run_id: UUID | None = None,
 	) -> SavedFile:
-		# Return a file this owner already saved as it is, which is what a repeated upload asks for
-		saved_file = await self._get_file(owner_id, file_id)
-		if saved_file is not None:
-			return build_saved_file(saved_file)
-
-		# Put the bytes in the bucket before the row exists, so no row is ever without its bytes
-		file_key = build_file_key(owner_id, file_id)
-		await self._file_bucket.put_file(file_key, file_bytes, content_type)
-
-		# Create the row, then read it the way its owner sees it
-		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			await files.create_file(
-				database_connection,
-				file_id,
-				owner_id,
-				content_type,
-				len(file_bytes),
-				file_name,
-				run_id,
-			)
-			saved_file = await files.get_file(database_connection, file_id)
-
-		# Refuse a file the owner cannot read, which is one another user saved under this id
-		if saved_file is None:
-			await self._file_bucket.delete_file(file_key)
-			raise FileLibraryError(f"file_id '{file_id}' is already in use")
-
-		self._start_embedding(owner_id, file_id, file_bytes, content_type)
-		return build_saved_file(saved_file)
-
-	async def read_file(self, owner_id: UUID, file_id: UUID) -> FileContent | None:
-		saved_file = await self._get_file(owner_id, file_id)
-		if saved_file is None:
-			return None
-
-		file_bytes = await self._file_bucket.get_file(build_file_key(owner_id, file_id))
-		if file_bytes is None:
-			return None
-		return FileContent(file_bytes=file_bytes, content_type=saved_file.content_type)
-
-	async def create_file_link(self, owner_id: UUID, file_id: UUID) -> str | None:
-		if await self._get_file(owner_id, file_id) is None:
-			return None
-		return self._file_bucket.create_file_link(
-			build_file_key(owner_id, file_id), FILE_LINK_SECONDS
-		)
-
-	async def list_files(self, owner_id: UUID) -> list[SavedFile]:
-		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			listed_files = await files.list_files(database_connection, MAX_LISTED_FILES)
-		return [build_saved_file(file) for file in listed_files]
-
-	async def delete_file(self, owner_id: UUID, file_id: UUID) -> bool:
-		# Delete the row first, so a failure leaves bytes nobody refers to and never a broken file
-		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			was_deleted = await files.delete_file(database_connection, file_id)
-
-		if was_deleted:
-			await self._file_bucket.delete_file(build_file_key(owner_id, file_id))
-		return was_deleted
-
-	# ------------------------------------------------------------------
-	# Similar files
-	# ------------------------------------------------------------------
-
-	async def search_similar_files(self, owner_id: UUID, file_id: UUID) -> list[SimilarFile] | None:
-		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			if await files.get_file(database_connection, file_id) is None:
-				return None
-
-			# Refuse a file without an embedding, since no other file can be compared with it
-			if await file_embeddings.get_file_embedding(database_connection, file_id) is None:
-				raise FileLibraryError(f"file '{file_id}' has no embedding to compare with")
-
-			similar_files = await file_embeddings.search_similar_files(
-				database_connection, file_id, MAX_SIMILAR_FILES
-			)
-
-		return [
-			SimilarFile(saved_file=build_saved_file(file), similarity=similarity)
-			for file, similarity in similar_files
-		]
-
-	# ------------------------------------------------------------------
-	# Embeddings
-	# ------------------------------------------------------------------
-
-	# Wait until every embedding that was started has finished or failed
-	async def wait_for_embeddings(self) -> None:
-		while self._embedding_tasks:
-			await asyncio.wait(tuple(self._embedding_tasks))
-
-	async def embed_missing_files(self, owner_id: UUID | None = None) -> int:
-		"""Embed the files that should have an embedding and have none.
+		"""Save a file, or return it unchanged when the owner already saved a file with this id.
 
 		Args:
-			owner_id: The user whose files to embed. The files of every user when omitted.
+			owner_id: The user the file belongs to.
+			file_id: The id of the file, which the frontend chooses for an upload.
+			file_bytes: The bytes of the file.
+			content_type: The media type of the bytes, such as `image/png`.
+			file_name: A name to show for the file.
+			run_id: The run that made the file, omitted for an upload.
 
 		Returns:
-			How many files were embedded in this pass, which covers at most
-			`MAX_FILES_EMBEDDED_PER_PASS` files.
+			The saved file. A repeated upload returns the file saved the first time.
+
+		Raises:
+			FileLibraryError: Another user already has a file with this id.
 		"""
-		if self._file_embedder is None:
-			return 0
+		...
 
-		# Find the files to embed as their owner, or as the backend when they belong to many
-		open_transaction = (
-			self._database.open_backend_transaction()
-			if owner_id is None
-			else self._database.open_owner_transaction(owner_id)
+	# Return the bytes of a file and their content type, or None when the owner has no such file
+	async def read_file(self, owner_id: UUID, file_id: UUID) -> FileContent | None: ...
+
+	# Return a link that loads the file for a short time, or None when the owner has no such file
+	async def create_file_link(self, owner_id: UUID, file_id: UUID) -> str | None: ...
+
+	# Return the files of an owner, the newest first
+	async def list_files(self, owner_id: UUID) -> list[SavedFile]: ...
+
+	# Delete a file and its bytes, and return whether the owner had such a file
+	async def delete_file(self, owner_id: UUID, file_id: UUID) -> bool: ...
+
+	async def search_similar_files(self, owner_id: UUID, file_id: UUID) -> list[SimilarFile] | None:
+		"""Find the files of an owner that are most similar to one of its files.
+
+		Args:
+			owner_id: The user whose files are searched.
+			file_id: The file to compare the others with.
+
+		Returns:
+			The similar files, the most similar first, or None when the owner has no such file.
+
+		Raises:
+			FileLibraryError: The file has no embedding, because its content type is not
+				embedded or its embedding has not finished.
+		"""
+		...
+
+
+class RunFileStorage:
+	"""Give one run the file storage port, saving and reading in the file library as its owner."""
+
+	def __init__(self, file_library: FileLibrary, owner_id: UUID, run_id: UUID) -> None:
+		self._file_library = file_library
+		self._owner_id = owner_id
+		self._run_id = run_id
+
+	async def save_file(
+		self, file_bytes: bytes, content_type: str, file_name: str | None = None
+	) -> UUID:
+		file_id = create_row_id()
+		await self._file_library.save_file(
+			self._owner_id, file_id, file_bytes, content_type, file_name, self._run_id
 		)
-		async with open_transaction as database_connection:
-			missing_files = await file_embeddings.list_files_without_embedding(
-				database_connection,
-				EMBEDDED_FILE_CONTENT_TYPES,
-				self._file_embedder.embedding_model,
-				MAX_FILES_EMBEDDED_PER_PASS,
-			)
+		return file_id
 
-		# Embed one file at a time, and count the ones whose embedding was saved
-		embedded_file_count = 0
-		for file in missing_files:
-			file_bytes = await self._file_bucket.get_file(build_file_key(file.owner_id, file.id))
-			if file_bytes is None:
-				logger.warning("file %s has no bytes in the file bucket", file.id)
-				continue
-			if await self._embed_file(file.owner_id, file.id, file_bytes, file.content_type):
-				embedded_file_count += 1
-		return embedded_file_count
-
-	# Embed a saved file in the background when its content type is one config.py embeds
-	def _start_embedding(
-		self, owner_id: UUID, file_id: UUID, file_bytes: bytes, content_type: str
-	) -> None:
-		if self._file_embedder is None or content_type not in EMBEDDED_FILE_CONTENT_TYPES:
-			return
-
-		embedding_task = asyncio.create_task(
-			self._embed_file(owner_id, file_id, file_bytes, content_type),
-			name=f"embed-file-{file_id}",
-		)
-		self._embedding_tasks.add(embedding_task)
-		embedding_task.add_done_callback(self._embedding_tasks.discard)
-
-	# Embed a file and save its embedding, returning whether both succeeded
-	async def _embed_file(
-		self, owner_id: UUID, file_id: UUID, file_bytes: bytes, content_type: str
-	) -> bool:
-		assert self._file_embedder is not None
-
-		try:
-			embedding = await self._file_embedder.embed_file(file_bytes, content_type)
-			async with self._database.open_owner_transaction(owner_id) as database_connection:
-				await file_embeddings.save_file_embedding(
-					database_connection,
-					create_row_id(),
-					owner_id,
-					file_id,
-					self._file_embedder.embedding_model,
-					embedding,
-				)
-		except Exception:
-			# Leave the file saved without an embedding, which `embed_missing_files` adds later
-			logger.exception("file %s could not be embedded", file_id)
-			return False
-		return True
-
-	# ------------------------------------------------------------------
-	# Helpers
-	# ------------------------------------------------------------------
-
-	# Return the row of a file of this owner, or None when the owner has no such file
-	async def _get_file(self, owner_id: UUID, file_id: UUID) -> FileRow | None:
-		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			return await files.get_file(database_connection, file_id)
+	async def read_file(self, file_id: UUID) -> FileContent:
+		file_content = await self._file_library.read_file(self._owner_id, file_id)
+		if file_content is None:
+			raise MissingFileError(f"no file with file_id '{file_id}'")
+		return file_content

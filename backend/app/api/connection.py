@@ -10,7 +10,6 @@ from pydantic import ValidationError
 
 from app.adapters.client_event_adapter import ClientEventError, build_graph_input
 from app.api.runs import Run, RunRegistry
-from app.authenticator import AuthenticatedUser, AuthenticationError, Authenticator
 from app.events import (
 	ClientEvent,
 	ConnectionAuthenticateEvent,
@@ -24,6 +23,7 @@ from app.events import (
 	client_event_validator,
 )
 from app.graphs.graph_definition import GraphDefinition
+from app.sign_in.authenticator import AuthenticatedUser, AuthenticationError, Authenticator
 
 
 class Connection:

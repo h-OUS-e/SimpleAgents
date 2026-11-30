@@ -11,9 +11,9 @@ import sys
 from dotenv import load_dotenv
 
 from app.database.database import create_database
-from app.database.file_library import PostgresFileLibrary
-from app.file_bucket import create_file_bucket
-from app.file_embedder import create_file_embedder
+from app.database.file_bucket import create_file_bucket
+from app.database.file_embedder import create_file_embedder
+from app.database.postgres_file_library import PostgresFileLibrary
 
 
 # Embed the files without an embedding pass by pass, and return how many were embedded

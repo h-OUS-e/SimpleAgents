@@ -7,8 +7,8 @@ from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
 from app.database.database import DatabaseConnection
-from app.database.table_row import OwnedTableRow
-from app.run_history import FinishedRunStatus, RunStatus
+from app.database.run_history import FinishedRunStatus, RunStatus
+from app.database.tables.table_row import OwnedTableRow
 
 
 class RunRow(OwnedTableRow):

@@ -7,12 +7,12 @@ from uuid import UUID
 import httpx
 import pytest
 
-from app.authenticator import AuthenticationError
-from app.database.authenticator import PostgresAuthenticator
 from app.database.database import Database
-from app.database.table_row import create_row_id
-from app.database.users import get_user
-from app.token_verifier import InvalidTokenError, SupabaseTokenVerifier, VerifiedToken
+from app.database.tables.table_row import create_row_id
+from app.database.tables.users import get_user
+from app.sign_in.authenticator import AuthenticationError
+from app.sign_in.postgres_authenticator import PostgresAuthenticator
+from app.sign_in.token_verifier import InvalidTokenError, SupabaseTokenVerifier, VerifiedToken
 from tests.automated.database.conftest import delete_test_user
 
 # Names the local Supabase stack, with the publishable key every local stack shares

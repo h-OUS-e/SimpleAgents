@@ -6,7 +6,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.config import LOCAL_USER_ID
-from app.file_library import RunFileStorage
+from app.database.file_library import RunFileStorage
 from app.ports.file_storage import MissingFileError
 from tests.automated.article_client import RUN_ID, THREAD_ID, receive_run_events
 from tests.automated.fake_chat_model import FakeChatModel

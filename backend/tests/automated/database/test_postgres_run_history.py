@@ -5,9 +5,9 @@ from uuid import UUID
 import pytest
 
 from app.database.database import Database
-from app.database.run_history import BACKEND_STOPPED_ERROR_MESSAGE, PostgresRunHistory
-from app.database.table_row import create_row_id
-from app.run_history import RunHistoryError
+from app.database.postgres_run_history import BACKEND_STOPPED_ERROR_MESSAGE, PostgresRunHistory
+from app.database.run_history import RunHistoryError
+from app.database.tables.table_row import create_row_id
 
 GRAPH_NAME = "article"
 GRAPH_INPUT = {"topic": "rain"}

@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from app.database.database import Database
-from app.database.users import create_user, get_user
+from app.database.tables.users import create_user, get_user
 
 
 async def test_leaves_a_user_that_already_exists_as_it_is(

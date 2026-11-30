@@ -6,7 +6,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from app.database.database import Database, DatabaseConnection
-from app.database.table_row import create_row_id
+from app.database.tables.table_row import create_row_id
 
 GRAPH_NAME = "article"
 GRAPH_INPUT: dict[str, Any] = {"topic": "rain"}

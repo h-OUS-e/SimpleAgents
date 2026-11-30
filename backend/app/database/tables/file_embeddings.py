@@ -9,8 +9,8 @@ from psycopg.rows import class_row
 from pydantic import field_validator
 
 from app.database.database import DatabaseConnection
-from app.database.files import FileRow
-from app.database.table_row import OwnedTableRow
+from app.database.tables.files import FileRow
+from app.database.tables.table_row import OwnedTableRow
 
 
 class FileEmbeddingRow(OwnedTableRow):

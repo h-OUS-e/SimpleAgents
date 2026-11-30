@@ -5,9 +5,9 @@ import pkgutil
 import types
 from typing import Union, get_args, get_origin
 
-import app.database
+import app.database.tables
 from app.database.database import Database, DatabaseConnection
-from app.database.table_row import OwnedTableRow, TableRow, create_row_id
+from app.database.tables.table_row import OwnedTableRow, TableRow, create_row_id
 
 # Names the Postgres schema that holds the tables of the backend
 TABLE_SCHEMA = "public"
@@ -18,10 +18,10 @@ TABLE_SCHEMA = "public"
 # ------------------------------------------------------------------
 
 
-# Return every row model, importing each module of the database package so none is missed
+# Return every row model, importing each module of the tables package so none is missed
 def collect_row_models() -> dict[str, type[TableRow]]:
-	for module in pkgutil.iter_modules(app.database.__path__):
-		importlib.import_module(f"{app.database.__name__}.{module.name}")
+	for module in pkgutil.iter_modules(app.database.tables.__path__):
+		importlib.import_module(f"{app.database.tables.__name__}.{module.name}")
 
 	row_models: dict[str, type[TableRow]] = {}
 	unvisited_row_models = list(TableRow.__subclasses__())

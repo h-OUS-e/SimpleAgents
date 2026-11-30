@@ -109,15 +109,17 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
 | `backend/app/adapters/` | Client events to graph input, graph events to server events |
 | `backend/app/api/` | The connection endpoint, the HTTP routes for saved threads, runs and files, and the runs in progress |
-| `backend/app/run_history.py` | What is saved about threads and runs, and the interface the api layer saves through |
-| `backend/app/file_library.py` | What is saved about files, and the interface the api layer reaches them through |
-| `backend/app/file_bucket.py` | The S3 bucket that holds the bytes of files, and the file links it signs |
-| `backend/app/file_embedder.py` | The model that turns a file into an embedding, which similar file search compares |
-| `backend/app/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
-| `backend/app/token_verifier.py` | The check of an access token against the public keys of Supabase Auth |
-| `backend/app/sign_in.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
 | `backend/app/ports/` | The interfaces a graph receives in its run context, such as the file storage |
-| `backend/app/database/` | The pools of database connections, owner transactions, one module per table, the Postgres run history, and the checkpointer |
+| `backend/app/database/` | The pools of database connections, owner transactions, the checkpointer, and the `postgres_` modules that keep the run history and the file library in Postgres |
+| `backend/app/database/tables/` | One module per table, with its row model and its queries |
+| `backend/app/database/run_history.py` | What is saved about threads and runs, and the interface the api layer saves through |
+| `backend/app/database/file_library.py` | What is saved about files, and the interface the api layer reaches them through |
+| `backend/app/database/file_bucket.py` | The S3 bucket that holds the bytes of files, and the file links it signs |
+| `backend/app/database/file_embedder.py` | The model that turns a file into an embedding, which similar file search compares |
+| `backend/app/sign_in/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
+| `backend/app/sign_in/postgres_authenticator.py` | The authenticator for a backend with sign-in, which creates the `users` row of each new user |
+| `backend/app/sign_in/token_verifier.py` | The check of an access token against the public keys of Supabase Auth |
+| `backend/app/sign_in/sign_in_settings.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
 | `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
 | `backend/app/middleware/` | Steering, the tool call limit, and what happens when a tool fails |
@@ -181,7 +183,7 @@ Every change to the database is a migration, a SQL file in `supabase/migrations/
 
 1. Create the migration with `supabase migration new <what_the_migration_does>`. Write the table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` trigger, row level security, the owner policy, and the grant to `row_owner`.
 2. Apply it with `supabase migration up`.
-3. Create `backend/app/database/<table_name>.py` with a row model that has one field per column, and the query functions the table needs. `files.py` shows both.
+3. Create `backend/app/database/tables/<table_name>.py` with a row model that has one field per column, and the query functions the table needs. `files.py` shows both.
 4. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, and while the table lacks row level security or its owner policy.
 
 To change a table, add a new migration and change the row model with it. `supabase migration up` is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
@@ -192,7 +194,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 
 1. Declare the interface in `backend/app/ports/<port_name>.py` as a `Protocol` marked `@runtime_checkable`. LangChain checks the type of every field of the run context when a tool takes it, and that check fails for a `Protocol` without the mark.
 2. Give its methods no owner argument, since a port acts for the owner of one run. Let them only read. Every write except saving a file happens after the run, from the graph output, because a run can fail halfway or repeat a node after it resumes from a checkpoint.
-3. Implement the port for one owner. `RunFileStorage` in `backend/app/file_library.py` does it for file storage, by calling the file library as the owner of the run it was created for. A port that searches a table gets a class in `backend/app/database/` named after what backs it, such as `PostgresImageSearch`.
+3. Implement the port for one owner. `RunFileStorage` in `backend/app/database/file_library.py` does it for file storage, by calling the file library as the owner of the run it was created for. A port that searches a table gets a class named after what backs it, such as `PostgresImageSearch` in `backend/app/database/postgres_image_search.py`.
 4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`, and create the port for each run in `Run.__init__` in `backend/app/api/runs.py`.
 5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.

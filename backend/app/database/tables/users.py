@@ -6,7 +6,7 @@ from uuid import UUID
 from psycopg.rows import class_row
 
 from app.database.database import DatabaseConnection
-from app.database.table_row import TableRow
+from app.database.tables.table_row import TableRow
 
 
 class UserRow(TableRow):

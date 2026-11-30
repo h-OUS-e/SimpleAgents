@@ -5,7 +5,7 @@ from uuid import UUID
 
 from starlette.testclient import WebSocketTestSession
 
-from app.authenticator import AuthenticatedUser, AuthenticationError
+from app.sign_in.authenticator import AuthenticatedUser, AuthenticationError
 
 
 class FakeAuthenticator:

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.api.routes import OpenServerDependencies, OwnerId
 from app.config import FILE_LINK_SECONDS, MAX_UPLOADED_FILE_BYTES, UPLOADED_FILE_CONTENT_TYPES
-from app.file_library import FileLibraryError, SavedFile, SimilarFile
+from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
 
 file_router = APIRouter()
 

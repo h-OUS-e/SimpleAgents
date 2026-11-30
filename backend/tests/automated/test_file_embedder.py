@@ -4,8 +4,8 @@ import logging
 
 import pytest
 
-from app import file_embedder
-from app.file_embedder import (
+from app.database import file_embedder
+from app.database.file_embedder import (
 	GOOGLE_API_KEY_NAME,
 	GoogleFileEmbedder,
 	create_file_embedder,

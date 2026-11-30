@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from app.run_history import FinishedRunStatus, RunHistoryError, SavedRun, SavedThread
+from app.database.run_history import FinishedRunStatus, RunHistoryError, SavedRun, SavedThread
 
 
 @dataclass

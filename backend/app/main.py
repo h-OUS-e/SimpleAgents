@@ -12,20 +12,20 @@ from app.api.file_routes import file_router
 from app.api.routes import router
 from app.api.runs import RunRegistry
 from app.api.server_dependencies import ServerDependencies, ServerDependenciesOpener
-from app.authenticator import Authenticator, LocalUserAuthenticator
 from app.config import FRONTEND_ORIGINS, LOCAL_USER_ID
-from app.database.authenticator import PostgresAuthenticator
 from app.database.checkpointer import open_checkpointer
 from app.database.database import Database, create_database
-from app.database.file_library import PostgresFileLibrary
-from app.database.run_history import PostgresRunHistory
-from app.database.users import create_user
-from app.file_bucket import FileBucket, create_file_bucket
-from app.file_embedder import FileEmbedder, create_file_embedder
+from app.database.file_bucket import FileBucket, create_file_bucket
+from app.database.file_embedder import FileEmbedder, create_file_embedder
+from app.database.postgres_file_library import PostgresFileLibrary
+from app.database.postgres_run_history import PostgresRunHistory
+from app.database.tables.users import create_user
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import GRAPH_NAMES, build_graph_definition
-from app.sign_in import SignInSettings, read_sign_in_settings
-from app.token_verifier import SupabaseTokenVerifier
+from app.sign_in.authenticator import Authenticator, LocalUserAuthenticator
+from app.sign_in.postgres_authenticator import PostgresAuthenticator
+from app.sign_in.sign_in_settings import SignInSettings, read_sign_in_settings
+from app.sign_in.token_verifier import SupabaseTokenVerifier
 
 # Read API keys and the database address from `.env` before anything that needs them is created
 load_dotenv()

@@ -21,7 +21,7 @@ The goal is a baseline that any app built from this repo can extend by following
 - A column that points at another owned table uses a foreign key on `(id, owner_id)`, so a row cannot point at a row of another owner.
 - Rows are really deleted, and the rows that depend on them go with them. An app that needs to keep deleted rows adds that itself.
 - Every schema change is a SQL file in `supabase/migrations/`, created and applied with the Supabase CLI.
-- Each table has one module in `backend/app/database/` that holds its row model and its queries. A test compares every row model to the columns of its table, so the two cannot drift apart unnoticed.
+- Each table has one module in `backend/app/database/tables/` that holds its row model and its queries. A test compares every row model to the columns of its table, so the two cannot drift apart unnoticed.
 
 ## Ownership
 
@@ -49,7 +49,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - The `Database` class holds two pools on the same address. LangGraph has no setting for a schema, so its pool points every database connection at `langgraph` when the connection opens. Supabase's Data API exposes the `public` schema, which is why the checkpoints must not live there.
 - The checkpoint tables have no owner column, so every read or write of a checkpoint first checks who owns the thread.
 - Deleting a thread deletes its runs and its checkpoints.
-- The api layer saves through `RunHistory` in `backend/app/run_history.py`. `PostgresRunHistory` implements it, and `FakeRunHistory` keeps the same rules in memory for the tests that run without Postgres. It is not a port: ports are what a graph receives, and they only read.
+- The api layer saves through `RunHistory` in `backend/app/database/run_history.py`. `PostgresRunHistory` implements it, and `FakeRunHistory` keeps the same rules in memory for the tests that run without Postgres. It is not a port: ports are what a graph receives, and they only read.
 - A run is saved before its `run-start` event is sent, and its end is saved before `run-finish` or `run-error`. The frontend can therefore read the saved run as soon as it sees either event.
 - A thread belongs to one graph. A run of another graph on it is refused.
 - A thread cannot be deleted while one of its runs is in progress.
@@ -65,7 +65,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - Graph state, events and tables carry file ids, never bytes, paths or links. The frontend exchanges a file id for a signed link through a backend route that checks the owner. A signed link is a web address for one file that expires after a few minutes, and an `<img>` tag can load it without a sign-in token.
 - The frontend uploads through a backend route, with a maximum size in `config.py`. It generates the file id, shows the image at once from the browser's own copy, and uploads in the background.
 - Three rules keep a saved record from naming a file that never arrived. Every column that holds a file id points at an existing `files` row. The backend checks the file ids in graph input before a run starts. The frontend does not send a message or start a run until its uploads have finished.
-- Two interfaces reach files. `FileLibrary` in `backend/app/file_library.py` is what the api layer uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
+- Two interfaces reach files. `FileLibrary` in `backend/app/database/file_library.py` is what the api layer uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
 - `PostgresFileLibrary` puts the bytes in the bucket before it creates the row, and deletes the row before the bytes. A failure in between leaves bytes nobody refers to, never a row without bytes.
 - The file key of a file is `<owner_id>/<file_id>`, so the row needs no column for it.
 - The frontend uploads with `PUT /files/{file_id}` and the bytes as the request body. The upload route refuses a file over `MAX_UPLOADED_FILE_BYTES` or with a content type outside `UPLOADED_FILE_CONTENT_TYPES`. A file a graph saves through the port is not limited.
@@ -79,7 +79,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - The purpose is a per-user store for finding images similar to one the user saved or created.
 - Only PNG and JPEG are embedded. Those are the image types the model takes through a Gemini API key, and `EMBEDDED_FILE_CONTENT_TYPES` lists them. An empty list switches embedding off. A missing `GOOGLE_API_KEY` does the same and logs a warning when the backend starts, since only similar file search needs the embeddings and an app built from this repo may not use it.
 - Each embedding row names the model that made it, and only embeddings of the same model are compared. After `FILE_EMBEDDING_MODEL` changes, `scripts.embed_files` embeds every file again and replaces its row.
-- `PostgresFileLibrary` starts one background task per saved file and waits for the tasks in progress before the database closes. `FileEmbedder` in `backend/app/file_embedder.py` is the interface, with `GoogleFileEmbedder` for the real model and `FakeFileEmbedder` for tests.
+- `PostgresFileLibrary` starts one background task per saved file and waits for the tasks in progress before the database closes. `FileEmbedder` in `backend/app/database/file_embedder.py` is the interface, with `GoogleFileEmbedder` for the real model and `FakeFileEmbedder` for tests.
 - Similar file search compares the embedding of one file with every other embedding of the same owner, by cosine distance and without a vector index. A per-user library is small enough for that to be fast, and an approximate index would miss results once Postgres also filters by owner. Add an HNSW index, with pgvector's iterative scan, when one user holds tens of thousands of embedded files.
 - A file without an embedding cannot be compared: the route answers 409 and the image page says the image cannot be compared yet.
 - `embed_missing_files` takes an optional owner. The tests always name one, because the local database also holds the files of whoever develops on it.

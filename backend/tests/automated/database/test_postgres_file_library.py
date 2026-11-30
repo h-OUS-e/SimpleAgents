@@ -6,11 +6,11 @@ import httpx
 import pytest
 
 from app.database.database import Database
-from app.database.file_library import PostgresFileLibrary, build_file_key
-from app.database.run_history import PostgresRunHistory
-from app.database.table_row import create_row_id
-from app.file_bucket import FileBucket
-from app.file_library import FileLibraryError
+from app.database.file_bucket import FileBucket
+from app.database.file_library import FileLibraryError
+from app.database.postgres_file_library import PostgresFileLibrary, build_file_key
+from app.database.postgres_run_history import PostgresRunHistory
+from app.database.tables.table_row import create_row_id
 from tests.automated.fake_file_embedder import FakeFileEmbedder, build_embedding
 
 FILE_BYTES = b"\x89PNG not a real image"

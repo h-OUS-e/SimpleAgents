@@ -8,7 +8,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from app.token_verifier import SIGNED_IN_AUDIENCE, InvalidTokenError, SupabaseTokenVerifier
+from app.sign_in.token_verifier import SIGNED_IN_AUDIENCE, InvalidTokenError, SupabaseTokenVerifier
 
 SUPABASE_URL = "https://project.example"
 ISSUER = f"{SUPABASE_URL}/auth/v1"
