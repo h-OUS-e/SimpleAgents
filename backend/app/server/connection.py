@@ -8,9 +8,9 @@ from uuid import UUID
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from app.adapters.client_event_adapter import ClientEventError, build_graph_input
-from app.api.runs import Run, RunRegistry
-from app.events import (
+from app.graphs.graph_definition import GraphDefinition
+from app.server.adapters.client_event_adapter import ClientEventError, build_graph_input
+from app.server.events import (
 	ClientEvent,
 	ConnectionAuthenticateEvent,
 	ConnectionErrorData,
@@ -22,8 +22,9 @@ from app.events import (
 	RunSteerEvent,
 	client_event_validator,
 )
-from app.graphs.graph_definition import GraphDefinition
-from app.sign_in.authenticator import AuthenticatedUser, AuthenticationError, Authenticator
+from app.server.runs.run import Run
+from app.server.runs.run_registry import RunRegistry
+from app.server.sign_in.authenticator import AuthenticatedUser, AuthenticationError, Authenticator
 
 
 class Connection:

@@ -20,10 +20,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import TypeAdapter
 
-from app.adapters.graph_event_adapter import GraphEventAdapter
-from app.events import build_run_event
 from app.graphs.registry import UnknownGraphError, build_graph_definition
 from app.graphs.run_context import RunContext
+from app.server.adapters.graph_event_adapter import GraphEventAdapter
+from app.server.events import build_run_event
 
 NODE_INPUTS_PATH = Path(__file__).resolve().parent / "node_inputs"
 

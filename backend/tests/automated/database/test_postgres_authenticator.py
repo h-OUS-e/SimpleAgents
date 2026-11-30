@@ -10,9 +10,13 @@ import pytest
 from app.database.database import Database
 from app.database.tables.table_row import create_row_id
 from app.database.tables.users import get_user
-from app.sign_in.authenticator import AuthenticationError
-from app.sign_in.postgres_authenticator import PostgresAuthenticator
-from app.sign_in.token_verifier import InvalidTokenError, SupabaseTokenVerifier, VerifiedToken
+from app.server.sign_in.authenticator import AuthenticationError
+from app.server.sign_in.postgres_authenticator import PostgresAuthenticator
+from app.server.sign_in.token_verifier import (
+	InvalidTokenError,
+	SupabaseTokenVerifier,
+	VerifiedToken,
+)
 from tests.automated.database.conftest import delete_test_user
 
 # Names the local Supabase stack, with the publishable key every local stack shares

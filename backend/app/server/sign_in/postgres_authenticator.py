@@ -4,8 +4,8 @@ from uuid import UUID
 
 from app.database.database import Database
 from app.database.tables.users import create_user
-from app.sign_in.authenticator import AuthenticatedUser, AuthenticationError
-from app.sign_in.token_verifier import InvalidTokenError, TokenVerifier
+from app.server.sign_in.authenticator import AuthenticatedUser, AuthenticationError
+from app.server.sign_in.token_verifier import InvalidTokenError, TokenVerifier
 
 
 class PostgresAuthenticator:

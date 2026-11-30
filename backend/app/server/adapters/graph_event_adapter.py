@@ -5,7 +5,7 @@ from typing import Any
 
 from langgraph.stream import ProtocolEvent
 
-from app.events import (
+from app.server.events import (
 	FieldDeltaData,
 	FieldFinishData,
 	FieldStartData,

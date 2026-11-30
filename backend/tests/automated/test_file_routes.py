@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.api.routes import read_owner_id
 from app.config import FILE_LINK_SECONDS
+from app.server.routes import read_owner_id
 from tests.automated.fake_file_embedder import FakeFileEmbedder, build_embedding
 from tests.automated.fake_file_library import FAKE_FILE_LINK_PREFIX, FakeFileLibrary
 from tests.automated.server_client import create_server_client
@@ -75,7 +75,7 @@ def test_a_repeated_upload_returns_the_file_saved_the_first_time(client: TestCli
 
 
 def test_refuses_a_file_larger_than_the_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-	monkeypatch.setattr("app.api.file_routes.MAX_UPLOADED_FILE_BYTES", 2 * 1024 * 1024)
+	monkeypatch.setattr("app.server.file_routes.MAX_UPLOADED_FILE_BYTES", 2 * 1024 * 1024)
 
 	with client:
 		upload_response = upload_file(client, file_bytes=b"x" * (2 * 1024 * 1024 + 1))

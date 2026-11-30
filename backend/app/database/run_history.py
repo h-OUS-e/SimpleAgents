@@ -1,4 +1,4 @@
-"""Define what is saved about threads and runs, and the interface the api layer saves through."""
+"""Define what is saved about threads and runs, and the interface the server saves through."""
 
 from datetime import datetime
 from typing import Any, Literal, Protocol

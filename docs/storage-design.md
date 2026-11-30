@@ -35,7 +35,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 ## Graphs and data
 
 - Nothing under `backend/app/graphs/` or `backend/app/tools/` imports `backend/app/database/`.
-- By default a graph gets its data in graph input. One file per graph under `backend/app/adapters/` holds the function that loads graph input from the database before a run and the function that saves graph output after it. Those files have a registry of their own.
+- By default a graph gets its data in graph input. One file per graph under `backend/app/server/adapters/` holds the function that loads graph input from the database before a run and the function that saves graph output after it. Those files have a registry of their own.
 - A graph uses a port only for a read that depends on what happens during the run, such as a search. A port is an interface in `backend/app/ports/`. Its Postgres implementation lives in `backend/app/database/` and is named after what backs it, such as `PostgresImageSearch`, with a fake such as `FakeImageSearch` for tests.
 - Ports only read. File storage is the exception and only adds files. Every other write happens after the run, from graph output. A run can fail halfway or repeat a node after resuming from a checkpoint, and a write made during the run would then be left behind or happen twice.
 - Ports reach a graph through `RunContext`. The backend builds them for the owner of a run when the run starts, so graphs stay built once.
@@ -49,14 +49,14 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - The `Database` class holds two pools on the same address. LangGraph has no setting for a schema, so its pool points every database connection at `langgraph` when the connection opens. Supabase's Data API exposes the `public` schema, which is why the checkpoints must not live there.
 - The checkpoint tables have no owner column, so every read or write of a checkpoint first checks who owns the thread.
 - Deleting a thread deletes its runs and its checkpoints.
-- The api layer saves through `RunHistory` in `backend/app/database/run_history.py`. `PostgresRunHistory` implements it, and `FakeRunHistory` keeps the same rules in memory for the tests that run without Postgres. It is not a port: ports are what a graph receives, and they only read.
+- The server saves through `RunHistory` in `backend/app/database/run_history.py`. `PostgresRunHistory` implements it, and `FakeRunHistory` keeps the same rules in memory for the tests that run without Postgres. It is not a port: ports are what a graph receives, and they only read.
 - A run is saved before its `run-start` event is sent, and its end is saved before `run-finish` or `run-error`. The frontend can therefore read the saved run as soon as it sees either event.
 - A thread belongs to one graph. A run of another graph on it is refused.
 - A thread cannot be deleted while one of its runs is in progress.
 - Run events stay in memory. The database keeps the run row with its status and graph output, so an old run can show its output but cannot replay its streaming.
 - The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `FRONTEND_ORIGINS` in `config.py` names the origins those routes accept.
 - Run ids and thread ids are UUIDs in every event model, so the backend refuses any other text when it validates a client event.
-- `read_owner_id` in `backend/app/api/routes.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
+- `read_owner_id` in `backend/app/server/routes.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
 
 ## Files and embeddings
 
@@ -65,7 +65,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - Graph state, events and tables carry file ids, never bytes, paths or links. The frontend exchanges a file id for a signed link through a backend route that checks the owner. A signed link is a web address for one file that expires after a few minutes, and an `<img>` tag can load it without a sign-in token.
 - The frontend uploads through a backend route, with a maximum size in `config.py`. It generates the file id, shows the image at once from the browser's own copy, and uploads in the background.
 - Three rules keep a saved record from naming a file that never arrived. Every column that holds a file id points at an existing `files` row. The backend checks the file ids in graph input before a run starts. The frontend does not send a message or start a run until its uploads have finished.
-- Two interfaces reach files. `FileLibrary` in `backend/app/database/file_library.py` is what the api layer uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
+- Two interfaces reach files. `FileLibrary` in `backend/app/database/file_library.py` is what the server uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
 - `PostgresFileLibrary` puts the bytes in the bucket before it creates the row, and deletes the row before the bytes. A failure in between leaves bytes nobody refers to, never a row without bytes.
 - The file key of a file is `<owner_id>/<file_id>`, so the row needs no column for it.
 - The frontend uploads with `PUT /files/{file_id}` and the bytes as the request body. The upload route refuses a file over `MAX_UPLOADED_FILE_BYTES` or with a content type outside `UPLOADED_FILE_CONTENT_TYPES`. A file a graph saves through the port is not limited.
@@ -88,7 +88,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 ## Sign-in
 
 - `SIGN_IN` in `.env` is `off` or `supabase`, and the backend refuses to start without it, so a server never runs without sign-in by accident. With `off`, one fixed local user, `LOCAL_USER_ID`, owns every row.
-- The api layer asks an `Authenticator` which user a request acts for. `LocalUserAuthenticator` always names the local user, `PostgresAuthenticator` requires an access token, and `FakeAuthenticator` knows scripted tokens in tests.
+- The server asks an `Authenticator` which user a request acts for. `LocalUserAuthenticator` always names the local user, `PostgresAuthenticator` requires an access token, and `FakeAuthenticator` knows scripted tokens in tests.
 - The frontend has no sign-in setting. It asks `GET /sign-in`, which answers whether sign-in is required and with the address and publishable key of Supabase, so one `.env` configures both sides.
 - The methods are a magic link and Google, with no passwords. Google switches on once an app sets its own credentials.
 - The backend checks each token against Supabase's public keys and holds no shared secret.

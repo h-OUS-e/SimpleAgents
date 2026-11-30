@@ -13,7 +13,7 @@ from app.database.file_library import FileLibrary
 from app.database.run_history import RunHistory
 from app.graphs.article.graph import build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
-from app.sign_in.authenticator import Authenticator
+from app.server.sign_in.authenticator import Authenticator
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_tavily_client import FakeTavilyClient, create_fake_search_web_tool
 from tests.automated.server_client import create_server_client

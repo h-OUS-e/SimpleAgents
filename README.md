@@ -50,7 +50,10 @@ The login goes through `_ChatOpenAICodex`, a private class of `langchain-openai`
 ```
 cd backend
 uv run pytest
+uv run lint-imports
 ```
+
+`lint-imports` checks the import contracts in `backend/pyproject.toml`: no graph, tool, middleware, port, streaming or utility module imports `app.server` or `app.database`, and `app.database` does not import `app.server`.
 
 The tests run whole graphs through a real WebSocket connection against a fake chat model and a fake Tavily client, so they call no model and never search the web.
 
@@ -104,22 +107,23 @@ A run belongs to the server, not to the connection. If the connection drops, the
 
 | Where | What |
 |---|---|
-| `backend/app/events.py` | Every client event and server event, with the rules for adding one |
 | `backend/app/streaming/field_parser.py` | The single-pass parser that turns streamed JSON into field events |
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
-| `backend/app/adapters/` | Client events to graph input, graph events to server events |
-| `backend/app/api/` | The connection endpoint, the HTTP routes for saved threads, runs and files, and the runs in progress |
+| `backend/app/server/` | Everything no graph may import: the connection endpoint and the HTTP routes for saved threads, runs and files |
+| `backend/app/server/events.py` | Every client event and server event, with the rules for adding one |
+| `backend/app/server/runs/` | The run, which executes a graph once, and the run registry, which holds the runs in progress |
+| `backend/app/server/adapters/` | Client events to graph input, graph events to server events |
 | `backend/app/ports/` | The interfaces a graph receives in its run context, such as the file storage |
 | `backend/app/database/` | The pools of database connections, owner transactions, the checkpointer, and the `postgres_` modules that keep the run history and the file library in Postgres |
 | `backend/app/database/tables/` | One module per table, with its row model and its queries |
-| `backend/app/database/run_history.py` | What is saved about threads and runs, and the interface the api layer saves through |
-| `backend/app/database/file_library.py` | What is saved about files, and the interface the api layer reaches them through |
+| `backend/app/database/run_history.py` | What is saved about threads and runs, and the interface the server saves through |
+| `backend/app/database/file_library.py` | What is saved about files, and the interface the server reaches them through |
 | `backend/app/database/file_bucket.py` | The S3 bucket that holds the bytes of files, and the file links it signs |
 | `backend/app/database/file_embedder.py` | The model that turns a file into an embedding, which similar file search compares |
-| `backend/app/sign_in/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
-| `backend/app/sign_in/postgres_authenticator.py` | The authenticator for a backend with sign-in, which creates the `users` row of each new user |
-| `backend/app/sign_in/token_verifier.py` | The check of an access token against the public keys of Supabase Auth |
-| `backend/app/sign_in/sign_in_settings.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
+| `backend/app/server/sign_in/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
+| `backend/app/server/sign_in/postgres_authenticator.py` | The authenticator for a backend with sign-in, which creates the `users` row of each new user |
+| `backend/app/server/sign_in/token_verifier.py` | The check of an access token against the public keys of Supabase Auth |
+| `backend/app/server/sign_in/sign_in_settings.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
 | `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
 | `backend/app/middleware/` | Steering, the tool call limit, and what happens when a tool fails |
@@ -168,7 +172,7 @@ A saved run can only show what `build_graph_output` reported, so put in the grap
 
 ## Change an event
 
-Edit `backend/app/events.py`, then regenerate the frontend types:
+Edit `backend/app/server/events.py`, then regenerate the frontend types:
 
 ```
 cd backend
@@ -195,7 +199,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 1. Declare the interface in `backend/app/ports/<port_name>.py` as a `Protocol` marked `@runtime_checkable`. LangChain checks the type of every field of the run context when a tool takes it, and that check fails for a `Protocol` without the mark.
 2. Give its methods no owner argument, since a port acts for the owner of one run. Let them only read. Every write except saving a file happens after the run, from the graph output, because a run can fail halfway or repeat a node after it resumes from a checkpoint.
 3. Implement the port for one owner. `RunFileStorage` in `backend/app/database/file_library.py` does it for file storage, by calling the file library as the owner of the run it was created for. A port that searches a table gets a class named after what backs it, such as `PostgresImageSearch` in `backend/app/database/postgres_image_search.py`.
-4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`, and create the port for each run in `Run.__init__` in `backend/app/api/runs.py`.
+4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`, and create the port for each run in `Run.__init__` in `backend/app/server/runs/run.py`.
 5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
 
@@ -203,7 +207,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 
 ## Known limits
 
-- LangGraph marks `stream_events(version="v3")` as experimental. Only the three transformers in `streaming/` and `adapters/graph_event_adapter.py` depend on it.
+- LangGraph marks `stream_events(version="v3")` as experimental. Only the three transformers in `streaming/` and `server/adapters/graph_event_adapter.py` depend on it.
 - Steering reaches an agent before its next model call. It does not interrupt a model call that is already generating.
 - The tool call limit counts each tool of an agent separately. LangChain's limit across all tools would also count the structured output, which is a tool call under the tool strategy.
 - A tool cannot report progress while it executes. LangGraph emits `tool-output-delta` for that, and no server event carries it yet.

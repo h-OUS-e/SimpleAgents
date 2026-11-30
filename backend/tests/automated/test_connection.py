@@ -12,8 +12,8 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.server_dependencies import ServerDependencies
 from app.main import create_app
+from app.server.server_dependencies import ServerDependencies
 from app.tools.search_web import SEARCH_WEB_CAPTIONS, SEARCH_WEB_TOOL_NAME, MissingApiKeyError
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,
@@ -411,7 +411,7 @@ def test_the_server_refuses_to_start_when_a_graph_cannot_be_built():
 def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
 	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
 ):
-	monkeypatch.setattr("app.api.runs.MAX_RUNS_IN_PROGRESS", 1)
+	monkeypatch.setattr("app.server.runs.run_registry.MAX_RUNS_IN_PROGRESS", 1)
 	planner_model = create_planner_model(piece_delay_seconds=0.02)
 
 	with create_client(planner_model, writer_model) as client:
@@ -435,7 +435,7 @@ def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
 def test_an_open_connection_does_not_keep_a_dropped_run(
 	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
 ):
-	monkeypatch.setattr("app.api.runs.FINISHED_RUN_RETENTION_SECONDS", 0)
+	monkeypatch.setattr("app.server.runs.run_registry.FINISHED_RUN_RETENTION_SECONDS", 0)
 
 	planner_model = create_planner_model(piece_delay_seconds=0.02)
 

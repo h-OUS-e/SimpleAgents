@@ -16,7 +16,7 @@ from app.database.tables.threads import ThreadRow
 BACKEND_STOPPED_ERROR_MESSAGE = "The backend stopped before the run ended."
 
 
-# Describe a run row the way the api layer reports a saved run
+# Describe a run row the way the server reports a saved run
 def build_saved_run(run: RunRow) -> SavedRun:
 	return SavedRun(
 		run_id=run.id,

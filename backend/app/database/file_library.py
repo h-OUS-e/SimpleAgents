@@ -1,4 +1,4 @@
-"""Define what is saved about files, and the interface the api layer reaches them through."""
+"""Define what is saved about files, and the interface the server reaches them through."""
 
 from datetime import datetime
 from typing import Protocol

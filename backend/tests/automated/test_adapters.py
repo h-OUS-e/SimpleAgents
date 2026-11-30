@@ -4,9 +4,10 @@ from uuid import UUID
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.adapters.client_event_adapter import ClientEventError, build_graph_input
-from app.adapters.graph_event_adapter import GraphEventAdapter
-from app.events import (
+from app.graphs.article.graph import build_article_graph_definition
+from app.server.adapters.client_event_adapter import ClientEventError, build_graph_input
+from app.server.adapters.graph_event_adapter import GraphEventAdapter
+from app.server.events import (
 	FieldDeltaData,
 	FieldFinishData,
 	FieldStartData,
@@ -21,7 +22,6 @@ from app.events import (
 	ToolFinishData,
 	ToolStartData,
 )
-from app.graphs.article.graph import build_article_graph_definition
 from app.streaming.field_parser import ParsedFieldDelta, ParsedFieldFinish, ParsedFieldStart
 from app.streaming.field_transformer import StructuredOutputPayload, ToolInputPayload
 from app.streaming.task_identity import TaskIdentity

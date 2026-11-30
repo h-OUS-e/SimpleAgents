@@ -8,10 +8,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from app.api.file_routes import file_router
-from app.api.routes import router
-from app.api.runs import RunRegistry
-from app.api.server_dependencies import ServerDependencies, ServerDependenciesOpener
 from app.config import FRONTEND_ORIGINS, LOCAL_USER_ID
 from app.database.checkpointer import open_checkpointer
 from app.database.database import Database, create_database
@@ -22,10 +18,14 @@ from app.database.postgres_run_history import PostgresRunHistory
 from app.database.tables.users import create_user
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import GRAPH_NAMES, build_graph_definition
-from app.sign_in.authenticator import Authenticator, LocalUserAuthenticator
-from app.sign_in.postgres_authenticator import PostgresAuthenticator
-from app.sign_in.sign_in_settings import SignInSettings, read_sign_in_settings
-from app.sign_in.token_verifier import SupabaseTokenVerifier
+from app.server.file_routes import file_router
+from app.server.routes import router
+from app.server.runs.run_registry import RunRegistry
+from app.server.server_dependencies import ServerDependencies, ServerDependenciesOpener
+from app.server.sign_in.authenticator import Authenticator, LocalUserAuthenticator
+from app.server.sign_in.postgres_authenticator import PostgresAuthenticator
+from app.server.sign_in.sign_in_settings import SignInSettings, read_sign_in_settings
+from app.server.sign_in.token_verifier import SupabaseTokenVerifier
 
 # Read API keys and the database address from `.env` before anything that needs them is created
 load_dotenv()
@@ -52,7 +52,7 @@ async def open_server_dependencies(
 	] = build_graph_definition,
 	graph_names: Sequence[str] = GRAPH_NAMES,
 ) -> AsyncGenerator[ServerDependencies]:
-	"""Open the database and the file bucket, and build on them what the api layer needs.
+	"""Open the database and the file bucket, and build on them what the server needs.
 
 	Args:
 		database_creator: Creates the database to open.
@@ -134,7 +134,7 @@ def create_app(
 	"""Create the application.
 
 	Args:
-		server_dependencies_opener: Opens what the api layer needs when the server starts.
+		server_dependencies_opener: Opens what the server needs when it starts.
 			The default opens the Postgres database and the file bucket that `.env` names.
 
 	Returns:

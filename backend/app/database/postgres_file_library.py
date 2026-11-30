@@ -23,7 +23,7 @@ from app.ports.file_storage import FileContent
 logger = logging.getLogger(__name__)
 
 
-# Describe a file row the way the api layer reports a saved file
+# Describe a file row the way the server reports a saved file
 def build_saved_file(file: FileRow) -> SavedFile:
 	return SavedFile(
 		file_id=file.id,

@@ -1,4 +1,4 @@
-"""Define what the api layer needs for as long as the server runs."""
+"""Define what the server needs for as long as it runs."""
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
@@ -9,8 +9,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from app.database.file_library import FileLibrary
 from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
-from app.sign_in.authenticator import Authenticator
-from app.sign_in.sign_in_settings import SignInSettings
+from app.server.sign_in.authenticator import Authenticator
+from app.server.sign_in.sign_in_settings import SignInSettings
 
 
 @dataclass(frozen=True)

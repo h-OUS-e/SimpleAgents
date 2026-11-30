@@ -32,7 +32,7 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 
 ## Who reaches the database
 
-- Keep `backend/app/graphs/`, `backend/app/tools/`, `backend/app/middleware/` and `backend/app/ports/` free of any import of `app.database`. A graph gets stored data in its graph input or through a port, as "Add a port" in the README describes. `backend/tests/automated/test_database_imports.py` fails when one of those folders imports it.
-- Give the api layer an interface when it needs stored data: a `Protocol` in `backend/app/database/<name>.py`, its `Postgres<Name>` beside it in `postgres_<name>.py`, and a `Fake<Name>` in `backend/tests/automated/` that keeps the same rules in memory. `RunHistory` and `FileLibrary` are built this way, and every api test runs on the fakes.
+- Keep `backend/app/graphs/`, `backend/app/tools/`, `backend/app/middleware/`, `backend/app/ports/`, `backend/app/streaming/` and `backend/app/utils/` free of any import of `app.database` or `app.server`, and `app.database` free of any import of `app.server`. A graph gets stored data in its graph input or through a port, as "Add a port" in the README describes. `uv run lint-imports` fails when one of those packages imports what it must not, using the contracts in `backend/pyproject.toml`.
+- Give the server an interface when it needs stored data: a `Protocol` in `backend/app/database/<name>.py`, its `Postgres<Name>` beside it in `postgres_<name>.py`, and a `Fake<Name>` in `backend/tests/automated/` that keeps the same rules in memory. `RunHistory` and `FileLibrary` are built this way, and every test of the server runs on the fakes.
 - Put an implementation that uses Postgres in a module of its own, named `postgres_<name>.py`. Any other implementation shares the module of its interface, the way `GoogleFileEmbedder` shares `file_embedder.py` with `FileEmbedder`.
-- Keep sign-in in `backend/app/sign_in/`, which follows the same two rules. `Authenticator` and `PostgresAuthenticator` are built this way.
+- Keep sign-in in `backend/app/server/sign_in/`, which follows the same two rules. `Authenticator` and `PostgresAuthenticator` are built this way.

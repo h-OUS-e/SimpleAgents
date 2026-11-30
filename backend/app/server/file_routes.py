@@ -5,9 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
-from app.api.routes import OpenServerDependencies, OwnerId
 from app.config import FILE_LINK_SECONDS, MAX_UPLOADED_FILE_BYTES, UPLOADED_FILE_CONTENT_TYPES
 from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
+from app.server.routes import OpenServerDependencies, OwnerId
 
 file_router = APIRouter()
 

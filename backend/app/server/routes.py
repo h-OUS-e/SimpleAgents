@@ -5,11 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
 
-from app.api.connection import Connection
-from app.api.server_dependencies import ServerDependencies
 from app.database.run_history import RunHistoryError, SavedRun, SavedThread
-from app.sign_in.authenticator import AuthenticationError
-from app.sign_in.sign_in_settings import SignInSettings
+from app.server.connection import Connection
+from app.server.server_dependencies import ServerDependencies
+from app.server.sign_in.authenticator import AuthenticationError
+from app.server.sign_in.sign_in_settings import SignInSettings
 
 router = APIRouter()
 

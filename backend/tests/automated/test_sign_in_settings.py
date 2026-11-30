@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.sign_in.sign_in_settings import (
+from app.server.sign_in.sign_in_settings import (
 	SIGN_IN_NAME,
 	SUPABASE_PUBLISHABLE_KEY_NAME,
 	SUPABASE_URL_NAME,

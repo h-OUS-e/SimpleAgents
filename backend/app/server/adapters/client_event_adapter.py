@@ -4,8 +4,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.events import RunCreateEvent
 from app.graphs.graph_definition import GraphDefinition
+from app.server.events import RunCreateEvent
 
 
 class ClientEventError(ValueError):

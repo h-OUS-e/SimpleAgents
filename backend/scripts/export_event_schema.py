@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from app.events import ClientEvent, ServerEvent
+from app.server.events import ClientEvent, ServerEvent
 
 EVENT_SCHEMA_PATH = (
 	Path(__file__).resolve().parents[2]

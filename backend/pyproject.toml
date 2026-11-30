@@ -3,28 +3,29 @@ name = "simple-agents-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
-    "boto3>=1.44.14",
-    "fastapi>=0.165.0",
-    "google-genai>=3.6.1",
-    "langchain>=1.5.2",
-    "langchain-anthropic>=1.7.13",
-    "langchain-openai>=1.8.5",
-    "langgraph>=1.2.24",
-    "langgraph-checkpoint-postgres>=3.2.1",
-    "psycopg[binary,pool]>=3.3.9",
-    "pydantic>=2.14.4",
-    "pyjwt[crypto]>=2.15.1",
-    "python-dotenv>=1.2.4",
-    "tavily-python>=0.8.5",
-    "uvicorn[standard]>=0.54.0",
+	"boto3>=1.44.14",
+	"fastapi>=0.165.0",
+	"google-genai>=3.6.1",
+	"langchain>=1.5.2",
+	"langchain-anthropic>=1.7.13",
+	"langchain-openai>=1.8.5",
+	"langgraph>=1.2.24",
+	"langgraph-checkpoint-postgres>=3.2.1",
+	"psycopg[binary,pool]>=3.3.9",
+	"pydantic>=2.14.4",
+	"pyjwt[crypto]>=2.15.1",
+	"python-dotenv>=1.2.4",
+	"tavily-python>=0.8.5",
+	"uvicorn[standard]>=0.54.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
-    "pytest>=9.2.0",
-    "pytest-asyncio>=1.5.0",
-    "ruff>=0.17.6",
+	"httpx>=0.29.0",
+	"import-linter>=2.17",
+	"pytest>=9.2.0",
+	"pytest-asyncio>=1.5.0",
+	"ruff>=0.17.6",
 ]
 
 [tool.ruff]
@@ -43,3 +44,25 @@ pythonpath = ["."]
 testpaths = ["tests/automated"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "The graph side imports neither the server nor the database"
+type = "forbidden"
+source_modules = [
+	"app.graphs",
+	"app.tools",
+	"app.middleware",
+	"app.ports",
+	"app.streaming",
+	"app.utils",
+]
+forbidden_modules = ["app.server", "app.database"]
+
+[[tool.importlinter.contracts]]
+name = "The database does not import the server"
+type = "forbidden"
+source_modules = ["app.database"]
+forbidden_modules = ["app.server"]

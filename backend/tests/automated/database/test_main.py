@@ -16,8 +16,8 @@ from app.database.postgres_run_history import BACKEND_STOPPED_ERROR_MESSAGE, Pos
 from app.database.tables.table_row import create_row_id
 from app.graphs.graph_definition import GraphDefinition
 from app.main import create_app, open_server_dependencies
-from app.sign_in.authenticator import LocalUserAuthenticator
-from app.sign_in.sign_in_settings import SignInSettings
+from app.server.sign_in.authenticator import LocalUserAuthenticator
+from app.server.sign_in.sign_in_settings import SignInSettings
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,
 	build_fake_article_graph_definition,

@@ -1,4 +1,4 @@
-"""Define how the api layer learns which user a request acts for."""
+"""Define how the server learns which user a request acts for."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
