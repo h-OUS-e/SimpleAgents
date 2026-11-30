@@ -9,6 +9,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from app.database.file_library import FileLibrary
 from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
+from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.sign_in.authenticator import Authenticator
 from app.server.sign_in.sign_in_settings import SignInSettings
 from app.settings import Settings
@@ -18,6 +19,8 @@ from app.settings import Settings
 class ServerDependencies:
 	# Holds every graph the server can run, keyed by graph name
 	graph_definitions: Mapping[str, GraphDefinition]
+	# Holds the graph adapter of every graph the server can run, keyed by graph name
+	graph_adapters: Mapping[str, GraphAdapter]
 	run_history: RunHistory
 	file_library: FileLibrary
 	# Keeps the checkpoints of every graph, so a deleted thread loses its checkpoints too

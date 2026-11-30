@@ -109,8 +109,12 @@ The part of the backend that turns graph events into server events.
 _Avoid_: Encoder, handler, serializer
 
 **Client event adapter**:
-The part of the backend that turns client events into graph input.
+The part of the backend that turns client events into validated graph input.
 _Avoid_: Decoder, handler, parser
+
+**Graph adapter**:
+The part of the server that does the work around a run of one graph that needs stored data: it adapts the graph input before the run, builds the run context, and adapts the graph output after it.
+_Avoid_: Hook, run handler, lifecycle
 
 ### Structured output
 

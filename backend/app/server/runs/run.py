@@ -3,14 +3,15 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
-from app.database.file_library import FileLibrary, RunFileStorage
-from app.database.run_history import FinishedRunStatus, RunHistory
+from app.database.run_history import FinishedRunStatus
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
 from app.server.adapters.graph_event_adapter import GraphEventAdapter
+from app.server.adapters.graphs.graph_adapter import GraphAdapter, RunRefusedError
 from app.server.events import (
 	RunErrorData,
 	RunEvent,
@@ -19,6 +20,7 @@ from app.server.events import (
 	RunStartData,
 	build_run_event,
 )
+from app.server.server_dependencies import ServerDependencies
 
 logger = logging.getLogger(__name__)
 
@@ -30,30 +32,33 @@ class Run:
 
 	A run keeps every run event it produces, numbered from 1. A connection that
 	subscribes first receives the kept run events it has not seen, then each new one.
-	The run history holds when the run started and how it ended.
+	The run history holds when the run started and how it ended. The graph adapter of the
+	graph does the work around the run that needs stored data.
 	"""
 
 	def __init__(
 		self,
 		run_id: UUID,
 		graph_definition: GraphDefinition,
+		graph_adapter: GraphAdapter,
 		thread_id: UUID,
 		graph_input: dict[str, Any],
 		owner_id: UUID,
-		run_history: RunHistory,
-		file_library: FileLibrary,
+		server_dependencies: ServerDependencies,
 	) -> None:
 		self.run_id = run_id
 		self.owner_id = owner_id
 		self.is_finished = False
 		self._graph_definition = graph_definition
+		self._graph_adapter = graph_adapter
 		self._thread_id = thread_id
 		self._graph_input = graph_input
-		self._run_history = run_history
+		self._server_dependencies = server_dependencies
+		self._run_history = server_dependencies.run_history
 		self._is_saved = False
 
-		# Give the graph a file storage that saves and reads as the owner of this run
-		self._run_context = RunContext(file_storage=RunFileStorage(file_library, owner_id, run_id))
+		# Hold every steer text sent to the run, which its run context shares once it is built
+		self._steer_texts: list[str] = []
 
 		self._run_events: list[RunEvent] = []
 		self._run_event_receivers: set[RunEventReceiver] = set()
@@ -80,7 +85,7 @@ class Run:
 
 	# Add a steer text that each agent reads before its next model call
 	def steer(self, steer_text: str) -> None:
-		self._run_context.steer_texts.append(steer_text)
+		self._steer_texts.append(steer_text)
 
 	# Call this function once the run has finished
 	def on_finished(self, finished_callback: Callable[[], None]) -> None:
@@ -111,7 +116,7 @@ class Run:
 		for run_event_receiver in tuple(self._run_event_receivers):
 			run_event_receiver(run_event)
 
-	# Save the run, execute the graph, and emit a run event for everything it does
+	# Save the run, adapt it, execute the graph, and emit a run event for everything it does
 	async def _execute(self) -> None:
 		graph_name = self._graph_definition.graph_name
 
@@ -123,8 +128,37 @@ class Run:
 			self._is_saved = True
 			self._emit(RunStartData(graph_name=graph_name, thread_id=self._thread_id))
 
+			# Adapt the graph input the frontend sent and build the run context with its ports
+			graph_input = await self._graph_adapter.adapt_graph_input(
+				self._graph_input,
+				owner_id=self.owner_id,
+				thread_id=self._thread_id,
+				run_id=self.run_id,
+				server_dependencies=self._server_dependencies,
+			)
+			run_context = self._graph_adapter.build_run_context(
+				graph_input,
+				owner_id=self.owner_id,
+				thread_id=self._thread_id,
+				run_id=self.run_id,
+				server_dependencies=self._server_dependencies,
+			)
+
+			# Share the steer texts of the run, including those sent before the context was built
+			run_context = replace(run_context, steer_texts=self._steer_texts)
+
+			# Execute the graph, then let the graph adapter save what the app keeps from it
+			graph_output = await self._execute_graph(graph_input, run_context)
+			graph_output = await self._graph_adapter.adapt_graph_output(
+				"completed",
+				graph_output,
+				owner_id=self.owner_id,
+				thread_id=self._thread_id,
+				run_id=self.run_id,
+				server_dependencies=self._server_dependencies,
+			)
+
 			# Save how the run ended before reporting it, so the frontend can read the saved run
-			graph_output = await self._execute_graph()
 			await self._run_history.save_run_finish(
 				self.owner_id, self.run_id, "completed", graph_output=graph_output
 			)
@@ -132,6 +166,11 @@ class Run:
 		except asyncio.CancelledError:
 			await self._save_unfinished_run("cancelled")
 			self._emit(RunFinishData(run_status="cancelled", graph_output=None))
+		except RunRefusedError as run_refused_error:
+			# Report the refusal as its graph adapter worded it, since the person should read it
+			error_message = str(run_refused_error)
+			await self._save_unfinished_run("failed", error_message)
+			self._emit(RunErrorData(error_message=error_message))
 		except Exception as error:
 			logger.exception("run %s failed", self.run_id)
 			error_message = f"{type(error).__name__}: {error}"
@@ -143,14 +182,16 @@ class Run:
 				finished_callback()
 
 	# Stream the graph events of the run on its thread and return the graph output
-	async def _execute_graph(self) -> dict[str, Any]:
+	async def _execute_graph(
+		self, graph_input: dict[str, Any], run_context: RunContext
+	) -> dict[str, Any]:
 		graph_definition = self._graph_definition
 		graph_event_adapter = GraphEventAdapter()
 		graph_event_stream = await graph_definition.graph.astream_events(
-			self._graph_input,
+			graph_input,
 			{"configurable": {"thread_id": str(self._thread_id)}},
 			version="v3",
-			context=self._run_context,
+			context=run_context,
 		)
 
 		# Adapt each graph event as it arrives, stopping the graph if this task is cancelled

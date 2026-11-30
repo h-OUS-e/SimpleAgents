@@ -9,7 +9,8 @@ from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.graphs.graph_definition import GraphDefinition
-from app.server.adapters.client_event_adapter import ClientEventError, build_graph_input
+from app.server.adapters.client_event_adapter import ClientEventError, validate_graph_input
+from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.events import (
 	ClientEvent,
 	ConnectionAuthenticateEvent,
@@ -43,11 +44,13 @@ class Connection:
 		websocket: WebSocket,
 		run_registry: RunRegistry,
 		graph_definitions: Mapping[str, GraphDefinition],
+		graph_adapters: Mapping[str, GraphAdapter],
 		authenticator: Authenticator,
 	) -> None:
 		self._websocket = websocket
 		self._run_registry = run_registry
 		self._graph_definitions = graph_definitions
+		self._graph_adapters = graph_adapters
 		self._authenticator = authenticator
 		self._authenticated_user: AuthenticatedUser | None = None
 		self._unsent_server_events: asyncio.Queue[str] = asyncio.Queue()
@@ -181,11 +184,12 @@ class Connection:
 		if graph_definition is None:
 			raise ClientEventError(f"no graph named '{graph_name}'")
 
-		graph_input = build_graph_input(run_create_event, graph_definition)
+		graph_input = validate_graph_input(run_create_event, graph_definition)
 		try:
 			run = self._run_registry.start_run(
 				run_create_event.run_id,
 				graph_definition,
+				self._graph_adapters[graph_name],
 				run_create_event.data.thread_id,
 				graph_input,
 				owner_id,

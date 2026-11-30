@@ -63,6 +63,7 @@ async def serve_connection(websocket: WebSocket) -> None:
 		websocket,
 		websocket.app.state.run_registry,
 		server_dependencies.graph_definitions,
+		server_dependencies.graph_adapters,
 		server_dependencies.authenticator,
 	)
 	await connection.serve()

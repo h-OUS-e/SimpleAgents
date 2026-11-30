@@ -1,4 +1,4 @@
-"""Turn client events into graph input."""
+"""Turn client events into validated graph input."""
 
 from typing import Any
 
@@ -13,7 +13,7 @@ class ClientEventError(ValueError):
 
 
 # Validate the graph input of a `run-create` client event against the graph it names
-def build_graph_input(
+def validate_graph_input(
 	run_create_event: RunCreateEvent, graph_definition: GraphDefinition
 ) -> dict[str, Any]:
 	try:

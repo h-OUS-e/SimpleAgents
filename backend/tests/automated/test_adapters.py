@@ -5,7 +5,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graphs.article.graph import build_article_graph_definition
-from app.server.adapters.client_event_adapter import ClientEventError, build_graph_input
+from app.server.adapters.client_event_adapter import ClientEventError, validate_graph_input
 from app.server.adapters.graph_event_adapter import GraphEventAdapter
 from app.server.events import (
 	FieldDeltaData,
@@ -239,7 +239,7 @@ def test_run_create_becomes_graph_input():
 		create_fake_search_web_tool(),
 	)
 
-	graph_input = build_graph_input(create_run_create_event({"topic": "rain"}), graph_definition)
+	graph_input = validate_graph_input(create_run_create_event({"topic": "rain"}), graph_definition)
 
 	assert graph_input == {"topic": "rain"}
 
@@ -255,4 +255,4 @@ def test_invalid_graph_input_raises_a_client_event_error(graph_input: dict[str, 
 	)
 
 	with pytest.raises(ClientEventError):
-		build_graph_input(create_run_create_event(graph_input), graph_definition)
+		validate_graph_input(create_run_create_event(graph_input), graph_definition)

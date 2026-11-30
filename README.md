@@ -122,7 +122,8 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/server/` | Everything no graph may import: the connection endpoint and the HTTP routes for saved threads, runs and files |
 | `backend/app/server/events.py` | Every client event and server event, with the rules for adding one |
 | `backend/app/server/runs/` | The run, which executes a graph once, and the run registry, which holds the runs in progress |
-| `backend/app/server/adapters/` | Client events to graph input, graph events to server events |
+| `backend/app/server/adapters/` | Client events to validated graph input, graph events to server events |
+| `backend/app/server/adapters/graphs/` | The graph adapters, which load stored data into the graph input before a run, build its run context, and save rows from its graph output after it |
 | `backend/app/ports/` | The interfaces a graph receives in its run context, such as the file storage |
 | `backend/app/database/` | The pools of database connections, owner transactions, the checkpointer, and the `postgres_` modules that keep the run history and the file library in Postgres |
 | `backend/app/database/tables/` | One module per table, with its row model and its queries |
@@ -162,8 +163,9 @@ tool-finish  or  tool-error
 2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take the settings and a `checkpointer`, read the model and the tool call limit of each agent with `settings.read_agent_settings`, and pass the checkpointer to `compile`, since the server hands every graph the Postgres checkpointer.
 3. Add the graph to `backend/app/graphs/registry.py`.
 4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
+5. If the graph needs stored data around its runs, create `backend/app/server/adapters/graphs/<graph_name>.py` with a subclass of `GraphAdapter`, and add it to `GRAPH_ADAPTERS` in `backend/app/server/adapters/graphs/registry.py`. Override only what the graph needs. `adapt_graph_input` loads what the graph reads before the run and can refuse the run with `RunRefusedError`, `build_run_context` gives the run its ports, and `adapt_graph_output` saves the rows the app keeps and returns the graph output. The adapter reaches stored data through an interface in `ServerDependencies`, which `backend/app/database/AGENTS.md` describes. A graph without this file gets `GraphAdapter` itself, as the article graph does. `backend/tests/automated/diary_graph_adapter.py` overrides all three.
 
-A graph reaches stored data only through its graph input, its graph output, or a port, which "Add a port" below describes.
+A graph reaches stored data only through its graph input, its graph output, or a port, which "Add a port" below describes. The run history saves the graph input the frontend sent, never the adapted one, and the graph output that `adapt_graph_output` returned.
 
 The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`. Every run is saved with its graph input and graph output. Read them back with `list_threads(graph_name)` and `list_runs(thread_id)` from `frontend/src/lib/run_history/`, and show the threads with the `ThreadList` component.
 
@@ -209,7 +211,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 1. Declare the interface in `backend/app/ports/<port_name>.py` as a `Protocol` marked `@runtime_checkable`. LangChain checks the type of every field of the run context when a tool takes it, and that check fails for a `Protocol` without the mark.
 2. Give its methods no owner argument, since a port acts for the owner of one run. Let them only read. Every write except saving a file happens after the run, from the graph output, because a run can fail halfway or repeat a node after it resumes from a checkpoint.
 3. Implement the port for one owner. `RunFileStorage` in `backend/app/database/file_library.py` does it for file storage, by calling the file library as the owner of the run it was created for. A port that searches a table gets a class named after what backs it, such as `PostgresImageSearch` in `backend/app/database/postgres_image_search.py`.
-4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`, and create the port for each run in `Run.__init__` in `backend/app/server/runs/run.py`.
+4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`. Create the port in `build_run_context`: in `GraphAdapter` in `backend/app/server/adapters/graphs/graph_adapter.py` when every graph gets it, or in the graph adapter of the graph that needs it. A port may act for another owner than the owner of the run, once `adapt_graph_input` has checked that this owner shared the data.
 5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
 

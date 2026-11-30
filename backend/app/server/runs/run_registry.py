@@ -4,21 +4,18 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
-from app.database.file_library import FileLibrary
-from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
+from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.runs.run import Run
+from app.server.server_dependencies import ServerDependencies
 from app.settings import RunSettings
 
 
 class RunRegistry:
 	"""Hold every run that is in progress or was finished recently."""
 
-	def __init__(
-		self, run_history: RunHistory, file_library: FileLibrary, run_settings: RunSettings
-	) -> None:
-		self._run_history = run_history
-		self._file_library = file_library
+	def __init__(self, server_dependencies: ServerDependencies, run_settings: RunSettings) -> None:
+		self._server_dependencies = server_dependencies
 		self._run_settings = run_settings
 		self._runs: dict[UUID, Run] = {}
 
@@ -31,6 +28,7 @@ class RunRegistry:
 		self,
 		run_id: UUID,
 		graph_definition: GraphDefinition,
+		graph_adapter: GraphAdapter,
 		thread_id: UUID,
 		graph_input: dict[str, Any],
 		owner_id: UUID,
@@ -49,11 +47,11 @@ class RunRegistry:
 		run = Run(
 			run_id,
 			graph_definition,
+			graph_adapter,
 			thread_id,
 			graph_input,
 			owner_id,
-			self._run_history,
-			self._file_library,
+			self._server_dependencies,
 		)
 		run.on_finished(lambda: self._drop_run_later(run_id))
 		self._runs[run_id] = run

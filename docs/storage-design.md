@@ -35,10 +35,11 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 ## Graphs and data
 
 - Nothing under `backend/app/graphs/` or `backend/app/tools/` imports `backend/app/database/`.
-- By default a graph gets its data in graph input. One file per graph under `backend/app/server/adapters/` holds the function that loads graph input from the database before a run and the function that saves graph output after it. Those files have a registry of their own.
+- By default a graph gets its data in graph input. The graph adapter of a graph, in `backend/app/server/adapters/graphs/<graph_name>.py`, loads that data before a run in `adapt_graph_input` and saves rows from the graph output after it in `adapt_graph_output`. `GRAPH_ADAPTERS` in `registry.py` lists the graph adapters, and a graph without one gets `GraphAdapter`, which passes the graph input and the graph output through.
+- The run history saves the graph input the frontend sent, never the adapted one, so loaded data is never copied into the `runs` table.
 - A graph uses a port only for a read that depends on what happens during the run, such as a search. A port is an interface in `backend/app/ports/`. Its Postgres implementation lives in `backend/app/database/` and is named after what backs it, such as `PostgresImageSearch`, with a fake such as `FakeImageSearch` for tests.
 - Ports only read. File storage is the exception and only adds files. Every other write happens after the run, from graph output. A run can fail halfway or repeat a node after resuming from a checkpoint, and a write made during the run would then be left behind or happen twice.
-- Ports reach a graph through `RunContext`. The backend builds them for the owner of a run when the run starts, so graphs stay built once.
+- Ports reach a graph through `RunContext`. `build_run_context` of the graph adapter builds them when the run starts, so graphs stay built once. A port acts for the owner of the run, or for another owner whose share `adapt_graph_input` has checked.
 - A test or `scripts.run_node` passes graph input from a file and a fake port. No code asks whether it is running in a test.
 
 ## Threads and runs

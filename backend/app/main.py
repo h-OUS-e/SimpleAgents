@@ -17,6 +17,7 @@ from app.database.postgres_run_history import PostgresRunHistory
 from app.database.tables.users import create_user
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import GRAPH_NAMES, build_graph_definition
+from app.server.adapters.graphs.registry import read_graph_adapter
 from app.server.file_routes import file_router
 from app.server.routes import router
 from app.server.runs.run_registry import RunRegistry
@@ -105,12 +106,15 @@ async def open_server_dependencies(
 
 		try:
 			yield ServerDependencies(
-				graph_definitions,
-				run_history,
-				file_library,
-				checkpointer,
-				authenticator,
-				sign_in_settings,
+				graph_definitions=graph_definitions,
+				graph_adapters={
+					graph_name: read_graph_adapter(graph_name) for graph_name in graph_names
+				},
+				run_history=run_history,
+				file_library=file_library,
+				checkpointer=checkpointer,
+				authenticator=authenticator,
+				sign_in_settings=sign_in_settings,
 			)
 		finally:
 			# Let every embedding in progress save its result before the database closes
@@ -124,9 +128,7 @@ async def open_server_dependencies(
 async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
 	settings: Settings = application.state.settings
 	async with application.state.server_dependencies_opener(settings) as server_dependencies:
-		run_registry = RunRegistry(
-			server_dependencies.run_history, server_dependencies.file_library, settings.runs
-		)
+		run_registry = RunRegistry(server_dependencies, settings.runs)
 		application.state.server_dependencies = server_dependencies
 		application.state.run_registry = run_registry
 
