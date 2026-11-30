@@ -68,8 +68,18 @@ class RunReplayEvent(EventModel):
 	data: RunReplayData
 
 
+class ConnectionAuthenticateData(EventModel):
+	# Holds the access token of the signed-in user, which names who the connection acts for
+	access_token: str
+
+
+class ConnectionAuthenticateEvent(EventModel):
+	type: Literal["connection-authenticate"] = "connection-authenticate"
+	data: ConnectionAuthenticateData
+
+
 ClientEvent = Annotated[
-	RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent,
+	RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent | ConnectionAuthenticateEvent,
 	Field(discriminator="type"),
 ]
 client_event_validator: TypeAdapter[ClientEvent] = TypeAdapter(ClientEvent)

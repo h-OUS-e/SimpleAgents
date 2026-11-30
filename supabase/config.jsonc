@@ -16,6 +16,12 @@
 		"major_version": 17
 	},
 
+	"auth": {
+		// Send a person back to the frontend after they open a sign-in link or return from Google
+		"site_url": "http://localhost:5173",
+		"additional_redirect_urls": ["http://127.0.0.1:5173"]
+	},
+
 	// Skip the services the backend does not use, so the local stack starts faster
 	"realtime": {
 		"enabled": false

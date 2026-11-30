@@ -16,6 +16,7 @@ from app.events import (
 	RunStartData,
 	build_run_event,
 )
+from app.file_library import FileLibrary, RunFileStorage
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
 from app.run_history import FinishedRunStatus, RunHistory
@@ -41,6 +42,7 @@ class Run:
 		graph_input: dict[str, Any],
 		owner_id: UUID,
 		run_history: RunHistory,
+		file_library: FileLibrary,
 	) -> None:
 		self.run_id = run_id
 		self.owner_id = owner_id
@@ -50,7 +52,10 @@ class Run:
 		self._graph_input = graph_input
 		self._run_history = run_history
 		self._is_saved = False
-		self._run_context = RunContext()
+
+		# Give the graph a file storage that saves and reads as the owner of this run
+		self._run_context = RunContext(file_storage=RunFileStorage(file_library, owner_id, run_id))
+
 		self._run_events: list[RunEvent] = []
 		self._run_event_receivers: set[RunEventReceiver] = set()
 		self._execution: asyncio.Task[None] | None = None
@@ -176,8 +181,9 @@ class Run:
 class RunRegistry:
 	"""Hold every run that is in progress or was finished recently."""
 
-	def __init__(self, run_history: RunHistory) -> None:
+	def __init__(self, run_history: RunHistory, file_library: FileLibrary) -> None:
 		self._run_history = run_history
+		self._file_library = file_library
 		self._runs: dict[UUID, Run] = {}
 
 	# Return the run with this id, or None when it never existed or was dropped
@@ -203,7 +209,15 @@ class RunRegistry:
 			raise ValueError(f"the server already has {MAX_RUNS_IN_PROGRESS} runs in progress")
 
 		# Start the run and schedule it to be dropped once it has finished
-		run = Run(run_id, graph_definition, thread_id, graph_input, owner_id, self._run_history)
+		run = Run(
+			run_id,
+			graph_definition,
+			thread_id,
+			graph_input,
+			owner_id,
+			self._run_history,
+			self._file_library,
+		)
 		run.on_finished(lambda: self._drop_run_later(run_id))
 		self._runs[run_id] = run
 		run.start()

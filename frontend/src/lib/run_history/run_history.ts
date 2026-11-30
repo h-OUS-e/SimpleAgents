@@ -1,6 +1,6 @@
 /* Reads and deletes the threads and runs the backend saved, over its HTTP routes. */
 
-import { backend_url } from '#lib/config.ts';
+import { request_backend } from '#lib/backend/backend_request.ts';
 
 export type SavedRunStatus = 'in_progress' | 'completed' | 'cancelled' | 'failed';
 
@@ -25,17 +25,6 @@ export type SavedThread = {
 	latest_run: SavedRun | null;
 };
 
-// Call an HTTP route of the backend and fail with the reason the backend gives
-async function request_backend(path: string, method: 'GET' | 'DELETE' = 'GET'): Promise<Response> {
-	const response = await fetch(`${backend_url}${path}`, { method });
-	if (response.ok) return response;
-
-	const error_body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
-	const reason =
-		typeof error_body?.detail === 'string' ? error_body.detail : `status ${response.status}`;
-	throw new Error(reason);
-}
-
 // Return the saved threads of one graph, the one used last first
 export async function list_threads(graph_name: string): Promise<SavedThread[]> {
 	const response = await request_backend(`/threads?graph_name=${encodeURIComponent(graph_name)}`);
@@ -50,5 +39,5 @@ export async function list_runs(thread_id: string): Promise<SavedRun[]> {
 
 // Delete a saved thread together with its runs and its checkpoints
 export async function delete_thread(thread_id: string): Promise<void> {
-	await request_backend(`/threads/${thread_id}`, 'DELETE');
+	await request_backend(`/threads/${thread_id}`, { method: 'DELETE' });
 }

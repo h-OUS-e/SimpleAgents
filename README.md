@@ -6,7 +6,7 @@ The example graph, `article`, plans an outline with one agent that can search th
 
 ## Run it
 
-Put your API keys in `backend/.env` (copy `backend/.env.example`). The planner searches through [Tavily](https://tavily.com), so the server refuses to start without `TAVILY_API_KEY`.
+Put your API keys in `backend/.env` (copy `backend/.env.example`). `GOOGLE_API_KEY` is for the model that embeds saved images. The server starts without it and logs a warning, and images are then saved without an embedding, so the Similar action on the image page finds nothing until a key is set. The planner searches through [Tavily](https://tavily.com), so the server refuses to start without `TAVILY_API_KEY`.
 
 The backend keeps its data in Postgres, which runs on your machine through Supabase. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), then start Postgres from the repo root. The first start downloads several Docker images.
 
@@ -14,7 +14,7 @@ The backend keeps its data in Postgres, which runs on your machine through Supab
 supabase start
 ```
 
-`DATABASE_URL` in `backend/.env.example` already points at this local Postgres. The server refuses to start when Postgres does not answer. You can browse the tables at http://127.0.0.1:54323.
+`DATABASE_URL` and the `FILE_BUCKET_` settings in `backend/.env.example` already point at this local Postgres and at the local file bucket, whose keys are the same on every machine. The server refuses to start when a setting is missing or Postgres does not answer, and it creates the bucket the first time it starts. You can browse the tables at http://127.0.0.1:54323.
 
 Then start each side in its own terminal.
 
@@ -65,6 +65,34 @@ uv run python -m scripts.run_node article planner
 
 This runs the node without the rest of its graph. It prints each run event as it arrives, as the JSON text the frontend would receive, and then the graph state after the node. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model and its real tools, so it needs their API keys or the ChatGPT login of that model, and it spends tokens and search credits.
 
+## Turn on sign-in
+
+`SIGN_IN=off` in `backend/.env` lets one local user own everything, which suits work on your own machine. To require a signed-in user, set these three and restart the backend:
+
+```
+SIGN_IN=supabase
+SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_PUBLISHABLE_KEY=<the publishable key that `supabase status` prints>
+```
+
+The frontend needs no setting of its own. It asks the backend whether to sign the person in, and shows a sign-in form when it must. The person enters an email address and opens the link they are sent. Locally no email leaves your machine: every sign-in link lands in the inbox at http://127.0.0.1:54324.
+
+The backend refuses to start without `SIGN_IN`, so a server never runs without sign-in by accident.
+
+Two things need setup of their own on a hosted project:
+
+- Email. Supabase's built-in sender is meant for testing, so give the project an email provider under Authentication in its dashboard, and add the address of your frontend to its redirect URLs.
+- Google. Create OAuth credentials in the Google Cloud console and enter them under Authentication, Providers. The sign-in form shows a "Continue with Google" button as soon as the project offers Google, with no change to the code.
+
+## Embed files
+
+```
+cd backend
+uv run python -m scripts.embed_files
+```
+
+A saved image is embedded in the background, so this is only needed to catch up: after an embedding failed, after `FILE_EMBEDDING_MODEL` changed, or after a content type was added to `EMBEDDED_FILE_CONTENT_TYPES`. It embeds every file that has no embedding from the current model, and it calls the model once per file, which is billed.
+
 ## How it fits together
 
 ```
@@ -80,8 +108,15 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/streaming/field_parser.py` | The single-pass parser that turns streamed JSON into field events |
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
 | `backend/app/adapters/` | Client events to graph input, graph events to server events |
-| `backend/app/api/` | The connection endpoint, the HTTP routes for saved threads and runs, and the runs in progress |
+| `backend/app/api/` | The connection endpoint, the HTTP routes for saved threads, runs and files, and the runs in progress |
 | `backend/app/run_history.py` | What is saved about threads and runs, and the interface the api layer saves through |
+| `backend/app/file_library.py` | What is saved about files, and the interface the api layer reaches them through |
+| `backend/app/file_bucket.py` | The S3 bucket that holds the bytes of files, and the file links it signs |
+| `backend/app/file_embedder.py` | The model that turns a file into an embedding, which similar file search compares |
+| `backend/app/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
+| `backend/app/token_verifier.py` | The check of an access token against the public keys of Supabase Auth |
+| `backend/app/sign_in.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
+| `backend/app/ports/` | The interfaces a graph receives in its run context, such as the file storage |
 | `backend/app/database/` | The pools of database connections, owner transactions, one module per table, the Postgres run history, and the checkpointer |
 | `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
@@ -90,8 +125,10 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `frontend/src/lib/connection/` | The WebSocket connection, with reconnection |
 | `frontend/src/lib/run_state/` | What the page shows for a run, built from server events |
 | `frontend/src/lib/run_history/` | The saved threads and runs, read over the HTTP routes |
+| `frontend/src/lib/file_library/` | The saved files, and uploads that show at once and send in the background |
+| `frontend/src/lib/sign_in/` | The sign-in of the person, and the access token every request and the connection carry |
 | `frontend/src/lib/tools/` | What each tool returns for the frontend |
-| `frontend/src/routes/` | The article page |
+| `frontend/src/routes/` | The article page and the image page |
 
 `CONTEXT.md` defines the vocabulary. `docs/adr/` records why the transport is WebSocket, why the field parser is our own, and why tool input streams as field events.
 
@@ -158,7 +195,16 @@ A table's columns are also stated by its row model in `backend/app/database/<tab
 - Kept run events live in memory and are lost when the server restarts. A saved run shows its graph output, but its streaming cannot be replayed.
 - A run still in progress when the server stops is saved as cancelled. If the server is killed instead, the run is saved as failed the next time it starts.
 - Run the backend as one instance. Runs live in its memory, and a starting instance fails every run it finds in progress.
-- The list of threads returns the `MAX_LISTED_THREADS` used last and has no paging.
+- The lists of threads and of files return the newest `MAX_LISTED_THREADS` and `MAX_LISTED_FILES` and have no paging.
+- Only PNG and JPEG images are embedded, since those are the image types the embedding model takes through a Gemini API key. A file of any other type is saved but cannot be compared.
+- A similarity is the cosine similarity of two embeddings, and the model gives unrelated images around 70%. Read the order and the gap between results, as `backend/tests/records/261129_similar_image_search/` shows.
+- Similar file search compares one embedding with every other embedding of the same user, without a vector index. That is exact and fast for some thousands of files per user.
+- An upload is checked by the content type the browser names, not by its bytes. A file link serves the file from the bucket's own address, so an uploaded SVG cannot run scripts on the pages of the app.
+- The image page asks the backend for one file link per image, and a link stops working after `FILE_LINK_SECONDS`. An image already on the page stays, and reloading the page asks for new links.
+- No graph takes a file id in its graph input yet, so nothing checks such ids before a run starts.
 - Checkpoints are deleted only with their thread. LangGraph adds several for every run, and nothing trims them.
 - On Windows, start uvicorn with `--reload` or with `--loop asyncio:SelectorEventLoop`. Without either, uvicorn picks an event loop on which psycopg cannot open a database connection, and the server stops with an error that says so.
-- The backend has no sign-in yet. One fixed local user, `LOCAL_USER_ID` in `backend/app/config.py`, owns every row.
+- With `SIGN_IN=off`, one fixed local user, `LOCAL_USER_ID` in `backend/app/config.py`, owns every row, and anyone who can reach the backend acts as that user.
+- An access token works until it expires, about an hour after it was issued, even when the person has signed out in the meantime. The backend checks the token's signature and expiry and does not ask Supabase whether the session still exists.
+- The local Supabase stack limits how many sign-in emails it sends per hour (`auth.rate_limit.email_sent` in the Supabase config), so signing in many times in a row stops working for a while.
+- A user is never deleted. Deleting one would have to remove their rows, the bytes of their files in the bucket, and their checkpoints.

@@ -1,8 +1,6 @@
 """Create a test client whose article graph runs on fake models, and drive runs through it."""
 
 import json
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
@@ -11,14 +9,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from starlette.testclient import WebSocketTestSession
 
-from app.api.server_dependencies import ServerDependencies
+from app.authenticator import Authenticator
+from app.file_library import FileLibrary
 from app.graphs.article.graph import build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
-from app.main import create_app
 from app.run_history import RunHistory
 from tests.automated.fake_chat_model import FakeChatModel
-from tests.automated.fake_run_history import FakeRunHistory
 from tests.automated.fake_tavily_client import FakeTavilyClient, create_fake_search_web_tool
+from tests.automated.server_client import create_server_client
 
 # Names the runs and the thread of a test the way the frontend does, as the text of a UUID
 RUN_ID = str(UUID(int=1))
@@ -69,14 +67,19 @@ def create_client(
 	writer_model: FakeChatModel,
 	tavily_client: FakeTavilyClient | None = None,
 	run_history: RunHistory | None = None,
+	file_library: FileLibrary | None = None,
+	authenticator: Authenticator | None = None,
 ) -> TestClient:
-	"""Create a client of a server that keeps its checkpoints and its run history in memory.
+	"""Create a client of a server that runs the article graph and keeps everything in memory.
 
 	Args:
 		planner_model: The fake model of the planner agent.
 		writer_model: The fake model of the writer agent.
 		tavily_client: The fake the planner searches the web through. A new one when omitted.
 		run_history: Where the server saves threads and runs. A new fake when omitted.
+		file_library: Where the server keeps files. A new fake when omitted.
+		authenticator: What names the user of each request. Every request acts for the
+			local user when omitted, as on a server without sign-in.
 
 	Returns:
 		The client, whose server starts when the client is entered as a context manager.
@@ -85,17 +88,9 @@ def create_client(
 	article_graph_definition = build_fake_article_graph_definition(
 		planner_model, writer_model, checkpointer, tavily_client
 	)
-	server_dependencies = ServerDependencies(
-		graph_definitions={article_graph_definition.graph_name: article_graph_definition},
-		run_history=run_history or FakeRunHistory(),
-		checkpointer=checkpointer,
+	return create_server_client(
+		[article_graph_definition], checkpointer, run_history, file_library, authenticator
 	)
-
-	@asynccontextmanager
-	async def open_server_dependencies() -> AsyncGenerator[ServerDependencies]:
-		yield server_dependencies
-
-	return TestClient(create_app(open_server_dependencies))
 
 
 # Send the client event that starts a run of the article graph

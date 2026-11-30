@@ -1,18 +1,23 @@
 """Start the server on the local Postgres with fake models, and start it again as a restart."""
 
 import asyncio
+import time
 from functools import partial
 from uuid import UUID
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from app.api.routes import read_owner_id
+from app.authenticator import LocalUserAuthenticator
 from app.database.database import Database
 from app.database.run_history import BACKEND_STOPPED_ERROR_MESSAGE, PostgresRunHistory
 from app.database.table_row import create_row_id
+from app.file_bucket import FileBucket
 from app.graphs.graph_definition import GraphDefinition
 from app.main import create_app, open_server_dependencies
+from app.sign_in import SignInSettings
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,
 	build_fake_article_graph_definition,
@@ -21,11 +26,18 @@ from tests.automated.article_client import (
 	create_writer_model,
 	receive_run_events,
 )
-from tests.automated.database.conftest import LOCAL_DATABASE_URL
+from tests.automated.database.conftest import LOCAL_DATABASE_URL, create_test_file_bucket
+from tests.automated.fake_file_embedder import FakeFileEmbedder
 
 # ------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------
+
+
+# Skip every test here when the file bucket is not running, since the server opens it on start
+@pytest.fixture(autouse=True)
+def running_file_bucket(file_bucket: FileBucket) -> None:
+	return None
 
 
 # Build the article graph on fake models, whichever graph name the server asks for
@@ -41,10 +53,13 @@ def create_postgres_client(owner_id: UUID) -> TestClient:
 		partial(
 			open_server_dependencies,
 			database_creator=lambda: Database(LOCAL_DATABASE_URL),
+			file_bucket_creator=create_test_file_bucket,
+			file_embedder_creator=FakeFileEmbedder,
+			sign_in_settings_reader=lambda: SignInSettings(is_sign_in_required=False),
+			authenticator_creator=lambda database, settings: LocalUserAuthenticator(owner_id),
 			graph_definition_builder=build_graph_definition,
 		)
 	)
-	application.dependency_overrides[read_owner_id] = lambda: owner_id
 
 	# Run the server on a selector event loop, which psycopg requires on Windows
 	return TestClient(application, backend_options={"loop_factory": asyncio.SelectorEventLoop})
@@ -114,3 +129,57 @@ async def test_deleting_a_thread_deletes_its_checkpoints(
 	assert delete_response.status_code == 204
 	assert threads == []
 	assert checkpoints == {"checkpoint_count": 0}
+
+
+async def test_an_uploaded_file_loads_through_its_file_link(
+	database: Database, owner_id: UUID
+) -> None:
+	file_id = create_row_id()
+	file_bytes = b"\x89PNG not a real image"
+
+	with create_postgres_client(owner_id) as client:
+		upload_response = client.put(
+			f"/files/{file_id}", content=file_bytes, headers={"content-type": "image/png"}
+		)
+		file_link = client.get(f"/files/{file_id}/link").json()["file_link"]
+		link_response = httpx.get(file_link)
+		delete_response = client.delete(f"/files/{file_id}")
+		deleted_link_response = httpx.get(file_link)
+
+	assert upload_response.status_code == 200
+	assert link_response.content == file_bytes
+	assert link_response.headers["content-type"] == "image/png"
+	assert delete_response.status_code == 204
+	assert deleted_link_response.status_code == 404
+
+
+async def test_an_uploaded_image_is_embedded_in_the_background_and_found_as_similar(
+	database: Database, owner_id: UUID
+) -> None:
+	file_id = create_row_id()
+	similar_file_id = create_row_id()
+
+	with create_postgres_client(owner_id) as client:
+		for uploaded_file_id in (file_id, similar_file_id):
+			client.put(
+				f"/files/{uploaded_file_id}",
+				content=b"\x89PNG not a real image",
+				headers={"content-type": "image/png"},
+			)
+
+		# Ask again until the background embedding of both images has been saved
+		wait_deadline = time.monotonic() + 5
+		similar_response = client.get(f"/files/{file_id}/similar")
+		while not similar_response.json() and time.monotonic() < wait_deadline:
+			time.sleep(0.05)
+			similar_response = client.get(f"/files/{file_id}/similar")
+
+		for uploaded_file_id in (file_id, similar_file_id):
+			client.delete(f"/files/{uploaded_file_id}")
+
+	similar_files = similar_response.json()
+	assert similar_response.status_code == 200
+	assert [similar_file["saved_file"]["file_id"] for similar_file in similar_files] == [
+		str(similar_file_id)
+	]
+	assert similar_files[0]["similarity"] > 0.99

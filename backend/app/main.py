@@ -8,33 +8,59 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from app.api.file_routes import file_router
 from app.api.routes import router
 from app.api.runs import RunRegistry
 from app.api.server_dependencies import ServerDependencies, ServerDependenciesOpener
+from app.authenticator import Authenticator, LocalUserAuthenticator
 from app.config import FRONTEND_ORIGINS, LOCAL_USER_ID
+from app.database.authenticator import PostgresAuthenticator
 from app.database.checkpointer import open_checkpointer
 from app.database.database import Database, create_database
+from app.database.file_library import PostgresFileLibrary
 from app.database.run_history import PostgresRunHistory
 from app.database.users import create_user
+from app.file_bucket import FileBucket, create_file_bucket
+from app.file_embedder import FileEmbedder, create_file_embedder
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.registry import GRAPH_NAMES, build_graph_definition
+from app.sign_in import SignInSettings, read_sign_in_settings
+from app.token_verifier import SupabaseTokenVerifier
 
 # Read API keys and the database address from `.env` before anything that needs them is created
 load_dotenv()
 
 
+# Create the authenticator the sign-in settings ask for
+def create_authenticator(database: Database, sign_in_settings: SignInSettings) -> Authenticator:
+	if not sign_in_settings.is_sign_in_required or sign_in_settings.supabase_url is None:
+		return LocalUserAuthenticator()
+	return PostgresAuthenticator(database, SupabaseTokenVerifier(sign_in_settings.supabase_url))
+
+
 @asynccontextmanager
 async def open_server_dependencies(
 	database_creator: Callable[[], Database] = create_database,
+	file_bucket_creator: Callable[[], FileBucket] = create_file_bucket,
+	file_embedder_creator: Callable[[], FileEmbedder | None] = create_file_embedder,
+	sign_in_settings_reader: Callable[[], SignInSettings] = read_sign_in_settings,
+	authenticator_creator: Callable[
+		[Database, SignInSettings], Authenticator
+	] = create_authenticator,
 	graph_definition_builder: Callable[
 		[str, BaseCheckpointSaver], GraphDefinition
 	] = build_graph_definition,
 	graph_names: Sequence[str] = GRAPH_NAMES,
 ) -> AsyncGenerator[ServerDependencies]:
-	"""Open the database and build on it everything the api layer needs.
+	"""Open the database and the file bucket, and build on them what the api layer needs.
 
 	Args:
 		database_creator: Creates the database to open.
+		file_bucket_creator: Creates the file bucket that holds the bytes of files.
+		file_embedder_creator: Creates the embedder of saved files, or None to embed none.
+		sign_in_settings_reader: Reads whether sign-in is required, and where users sign in.
+		authenticator_creator: Creates what names the user of each request, from the
+			database and the sign-in settings.
 		graph_definition_builder: Builds the graph definition with a given name, which keeps
 			its checkpoints in the given checkpointer.
 		graph_names: The graphs to build.
@@ -43,16 +69,25 @@ async def open_server_dependencies(
 		The server dependencies, which stay usable until the database closes.
 	"""
 	database = database_creator()
+	file_bucket = file_bucket_creator()
+	file_embedder = file_embedder_creator()
+	sign_in_settings = sign_in_settings_reader()
 	await database.open()
 
 	try:
-		# Create the local user, who owns every row while the backend has no sign-in
-		async with database.open_backend_transaction() as database_connection:
-			await create_user(database_connection, LOCAL_USER_ID)
+		# Create the local user, who owns every row when the backend runs without sign-in
+		if not sign_in_settings.is_sign_in_required:
+			async with database.open_backend_transaction() as database_connection:
+				await create_user(database_connection, LOCAL_USER_ID)
+		authenticator = authenticator_creator(database, sign_in_settings)
 
 		# Fail the runs an earlier server left in progress, since no run outlives its server
 		run_history = PostgresRunHistory(database)
 		await run_history.fail_runs_in_progress()
+
+		# Create the file bucket on its first use, so a new environment needs no manual setup
+		await file_bucket.create_bucket()
+		file_library = PostgresFileLibrary(database, file_bucket, file_embedder)
 
 		# Build every graph before the first connection, so a missing API key stops the server here
 		checkpointer = await open_checkpointer(database)
@@ -61,7 +96,18 @@ async def open_server_dependencies(
 			for graph_name in graph_names
 		}
 
-		yield ServerDependencies(graph_definitions, run_history, checkpointer)
+		try:
+			yield ServerDependencies(
+				graph_definitions,
+				run_history,
+				file_library,
+				checkpointer,
+				authenticator,
+				sign_in_settings,
+			)
+		finally:
+			# Let every embedding in progress save its result before the database closes
+			await file_library.wait_for_embeddings()
 	finally:
 		await database.close()
 
@@ -70,7 +116,9 @@ async def open_server_dependencies(
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
 	async with application.state.server_dependencies_opener() as server_dependencies:
-		run_registry = RunRegistry(server_dependencies.run_history)
+		run_registry = RunRegistry(
+			server_dependencies.run_history, server_dependencies.file_library
+		)
 		application.state.server_dependencies = server_dependencies
 		application.state.run_registry = run_registry
 
@@ -87,7 +135,7 @@ def create_app(
 
 	Args:
 		server_dependencies_opener: Opens what the api layer needs when the server starts.
-			The default opens the Postgres database that `.env` names.
+			The default opens the Postgres database and the file bucket that `.env` names.
 
 	Returns:
 		The application, which opens its server dependencies once its lifespan begins.
@@ -104,6 +152,7 @@ def create_app(
 	)
 
 	application.include_router(router)
+	application.include_router(file_router)
 	return application
 
 

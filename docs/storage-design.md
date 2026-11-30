@@ -1,6 +1,6 @@
 # Storage design
 
-This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It is built in six steps. Steps 1 and 2 are done, and the section on build order says what each later step must deliver.
+This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It is built in six steps. Steps 1 to 5 are done, and the section on build order says what each later step must deliver.
 
 The goal is a baseline that any app built from this repo can extend by following a few rules, whether the app is a wiki, a tool with signed-in users, or something that stores images.
 
@@ -56,7 +56,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - Run events stay in memory. The database keeps the run row with its status and graph output, so an old run can show its output but cannot replay its streaming.
 - The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `FRONTEND_ORIGINS` in `config.py` names the origins those routes accept.
 - Run ids and thread ids are UUIDs in every event model, so the backend refuses any other text when it validates a client event.
-- `read_owner_id` in `backend/app/api/routes.py` names the user a request acts for. It returns the local user until step 5 replaces it with the signed-in user.
+- `read_owner_id` in `backend/app/api/routes.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
 
 ## Files and embeddings
 
@@ -65,20 +65,40 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - Graph state, events and tables carry file ids, never bytes, paths or links. The frontend exchanges a file id for a signed link through a backend route that checks the owner. A signed link is a web address for one file that expires after a few minutes, and an `<img>` tag can load it without a sign-in token.
 - The frontend uploads through a backend route, with a maximum size in `config.py`. It generates the file id, shows the image at once from the browser's own copy, and uploads in the background.
 - Three rules keep a saved record from naming a file that never arrived. Every column that holds a file id points at an existing `files` row. The backend checks the file ids in graph input before a run starts. The frontend does not send a message or start a run until its uploads have finished.
+- Two interfaces reach files. `FileLibrary` in `backend/app/file_library.py` is what the api layer uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
+- `PostgresFileLibrary` puts the bytes in the bucket before it creates the row, and deletes the row before the bytes. A failure in between leaves bytes nobody refers to, never a row without bytes.
+- The file key of a file is `<owner_id>/<file_id>`, so the row needs no column for it.
+- The frontend uploads with `PUT /files/{file_id}` and the bytes as the request body. The upload route refuses a file over `MAX_UPLOADED_FILE_BYTES` or with a content type outside `UPLOADED_FILE_CONTENT_TYPES`. A file a graph saves through the port is not limited.
+- The backend creates the bucket when it starts, so a new environment needs no manual setup. `FILE_BUCKET_NAME` is a constant, and the address and keys come from `.env`.
+- `FileBucket` uses boto3, which blocks, so each request runs in a thread.
 - A failed upload is retried once by the frontend when the connection dropped or the server failed, and not at all when the backend refused the file for its size or type. After that the image shows an overlay with the backend's reason and a retry button. A retry reuses the same file id, and the backend treats a repeat as already saved.
 - A file belongs to its user and outlives the thread that created it. The row notes which run made it.
 - `file_embeddings` holds one embedding per embedded file, in its own table beside `files`. A wiki app would add `wiki_page_embeddings` beside `wiki_pages` in the same way.
 - Images are embedded automatically in the background after they are saved. A setting lists which content types are embedded, and images are the default. A failed embedding leaves the file saved but not yet searchable, and a script embeds every file that still has none.
 - Embeddings come from Google's `gemini-embedding-2`, called through the `google-genai` library with a Gemini API key, at 768 numbers per embedding in a pgvector `vector` column. The model places text and images in one vector space.
 - The purpose is a per-user store for finding images similar to one the user saved or created.
+- Only PNG and JPEG are embedded. Those are the image types the model takes through a Gemini API key, and `EMBEDDED_FILE_CONTENT_TYPES` lists them. An empty list switches embedding off. A missing `GOOGLE_API_KEY` does the same and logs a warning when the backend starts, since only similar file search needs the embeddings and an app built from this repo may not use it.
+- Each embedding row names the model that made it, and only embeddings of the same model are compared. After `FILE_EMBEDDING_MODEL` changes, `scripts.embed_files` embeds every file again and replaces its row.
+- `PostgresFileLibrary` starts one background task per saved file and waits for the tasks in progress before the database closes. `FileEmbedder` in `backend/app/file_embedder.py` is the interface, with `GoogleFileEmbedder` for the real model and `FakeFileEmbedder` for tests.
+- Similar file search compares the embedding of one file with every other embedding of the same owner, by cosine distance and without a vector index. A per-user library is small enough for that to be fast, and an approximate index would miss results once Postgres also filters by owner. Add an HNSW index, with pgvector's iterative scan, when one user holds tens of thousands of embedded files.
+- A file without an embedding cannot be compared: the route answers 409 and the image page says the image cannot be compared yet.
+- `embed_missing_files` takes an optional owner. The tests always name one, because the local database also holds the files of whoever develops on it.
+- The real model was checked once, in `backend/tests/records/261129_similar_image_search/`. Each image's partner scored 92% to 96% and every unrelated image 67% to 76%, so a threshold for "the same picture" belongs near 90%.
 
 ## Sign-in
 
-- A setting switches sign-in off. One fixed local user, `LOCAL_USER_ID`, then owns every row.
+- `SIGN_IN` in `.env` is `off` or `supabase`, and the backend refuses to start without it, so a server never runs without sign-in by accident. With `off`, one fixed local user, `LOCAL_USER_ID`, owns every row.
+- The api layer asks an `Authenticator` which user a request acts for. `LocalUserAuthenticator` always names the local user, `PostgresAuthenticator` requires an access token, and `FakeAuthenticator` knows scripted tokens in tests.
+- The frontend has no sign-in setting. It asks `GET /sign-in`, which answers whether sign-in is required and with the address and publishable key of Supabase, so one `.env` configures both sides.
 - The methods are a magic link and Google, with no passwords. Google switches on once an app sets its own credentials.
 - The backend checks each token against Supabase's public keys and holds no shared secret.
 - A browser WebSocket cannot carry a token header. The frontend sends a `connection-authenticate` client event first, and again whenever the token is renewed. The backend refuses every other client event until then. HTTP routes use the standard `Authorization` header.
-- The backend creates a row in our own `users` table, with the id of the Supabase user, the first time a valid token arrives.
+- The backend creates a row in our own `users` table, with the id of the Supabase user, the first time a valid token arrives. `PostgresAuthenticator` remembers the users it has seen, so only the first request of a user writes. The row holds no email address, since only the frontend shows one.
+- A connection handles one client event at a time, so a `run-create` sent right after `connection-authenticate` waits for the sign-in to finish.
+- A connection keeps the expiry of its access token and refuses every client event after it until a new `connection-authenticate` arrives. It also refuses the token of a different user, since the runs it follows have an owner.
+- Supabase renews the token before it expires. The frontend connection sends each renewed token by itself, and sends the current one first whenever it reopens.
+- The sign-in form offers Google when Supabase reports the provider as enabled, so setting the credentials is all an app has to do.
+- A signed-out token still works until it expires, because the backend checks signature and expiry only. An app that needs sign-out to take effect at once would have to ask Supabase on every request.
 
 ## Build order
 
@@ -86,15 +106,17 @@ Each step is working and committed before the next one starts.
 
 1. Done. The local Supabase project, `DATABASE_URL`, the `Database` class with its pool and two kinds of transaction, the `ownership` and `core_tables` migrations (`users`, `threads`, `runs`), the row models, the local user created at startup, and the database tests.
 2. Done. The `checkpoint_schema` migration, the Postgres checkpointer, `RunHistory` with its Postgres and fake implementations, runs saved from start to finish, the `/threads` routes, and the article page listing, reopening and deleting past articles.
-3. File storage with its `files` migration, upload and fetch, and a small image page.
-4. The `file_embeddings` migration, background embedding, and similar image search.
-5. Sign-in.
+3. Done. The `files` migration, `FileBucket`, `FileLibrary` with its Postgres and fake implementations, the file storage port in the run context, the `/files` routes, and the image page with uploads that show at once, retry once and can be deleted.
+4. Done. The `file_embeddings` migration, `FileEmbedder`, background embedding on save, `scripts.embed_files`, the `/files/{file_id}/similar` route, and the Similar action on the image page.
+5. Done. `SIGN_IN` and the sign-in settings, the `Authenticator` with its three implementations, `SupabaseTokenVerifier`, the `connection-authenticate` client event, the `Authorization` header on HTTP routes, and the sign-in form in the frontend.
 6. The rules and records: `backend/app/database/AGENTS.md`, "Add a table" and "Add a port" in the README, the data access rule in the add-graph skill, the new terms in `CONTEXT.md` (User, Owner, Port, File, File storage, Embedding, Migration, Database connection), and three records in `docs/adr/` for plain Postgres behind ports, SQL written by hand, and ownership enforced by Postgres.
 
 The finished work is shown on the article graph plus the image page. The postcard graph and a `Dockerfile` for the backend follow as separate work.
 
 ## Notes for the steps ahead
 
+- The check of file ids in graph input before a run starts is not built, because no graph takes one yet. Build it with the first graph that does, in the function that loads its graph input.
+- Nothing deletes a user. Whatever does later must delete the bytes under the `<owner_id>/` prefix in the bucket and the checkpoints of the user's threads, since deleting the `users` row removes only the rows.
 - `create_app` takes a `server_dependencies_opener`. `open_server_dependencies` in `main.py` opens Postgres for the real server, and `create_client` in the tests yields fakes. Steps 3 to 5 add file storage and sign-in to `ServerDependencies` the same way.
 - The database tests in `test_main.py` start the whole server on the local Postgres with fake models. They fail every run in progress in that database when they start, as any starting server does.
 - "Connection" already means the link between a browser tab and the backend. Code always says "database connection" for a psycopg connection, never "connection" alone.
@@ -103,7 +125,7 @@ The finished work is shown on the article graph plus the image page. The postcar
 
 ## Left for later
 
-- How `scripts.run_node` supplies ports to a node that needs them. No graph uses a port yet.
+- How `scripts.run_node` supplies ports to a node that needs them. It passes a run context with no file storage today, and only a test graph uses the port so far.
 - Removing old checkpoints, which grow with every node of every run.
 
 ## Facts checked on 29 November 2026

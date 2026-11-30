@@ -3,7 +3,9 @@ name = "simple-agents-backend"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "boto3>=1.44.14",
     "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
     "langchain>=1.5.2",
     "langchain-anthropic>=1.7.13",
     "langchain-openai>=1.8.5",
@@ -11,6 +13,7 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.2.1",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic>=2.14.4",
+    "pyjwt[crypto]>=2.15.1",
     "python-dotenv>=1.2.4",
     "tavily-python>=0.8.5",
     "uvicorn[standard]>=0.54.0",

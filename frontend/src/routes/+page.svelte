@@ -16,6 +16,7 @@
 	} from '#lib/run_history/run_history.ts';
 	import type { RunState, TaskState, ToolCallState } from '#lib/run_state/run_state.svelte.ts';
 	import { RunStateRegistry } from '#lib/run_state/run_state_registry.svelte.ts';
+	import { sign_in } from '#lib/sign_in/sign_in.svelte.ts';
 	import { search_web_tool_name } from '#lib/tools/search_web.ts';
 
 	import ArticleManuscript from './ArticleManuscript.svelte';
@@ -24,7 +25,7 @@
 
 	const article_graph_name = 'article';
 
-	const connection = new Connection(connection_url);
+	const connection = new Connection(connection_url, sign_in);
 	const run_state_registry = new RunStateRegistry(connection);
 
 	// Keep one thread until the person opens another or starts a new one, so runs continue it
@@ -305,7 +306,6 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-8);
-		min-height: 100vh;
 		padding: var(--space-6) var(--space-4);
 	}
 

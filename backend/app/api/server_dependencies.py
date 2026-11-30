@@ -6,8 +6,11 @@ from dataclasses import dataclass
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from app.authenticator import Authenticator
+from app.file_library import FileLibrary
 from app.graphs.graph_definition import GraphDefinition
 from app.run_history import RunHistory
+from app.sign_in import SignInSettings
 
 
 @dataclass(frozen=True)
@@ -15,8 +18,13 @@ class ServerDependencies:
 	# Holds every graph the server can run, keyed by graph name
 	graph_definitions: Mapping[str, GraphDefinition]
 	run_history: RunHistory
+	file_library: FileLibrary
 	# Keeps the checkpoints of every graph, so a deleted thread loses its checkpoints too
 	checkpointer: BaseCheckpointSaver
+	# Names the user each request and each connection acts for
+	authenticator: Authenticator
+	# Tells the frontend whether to sign the user in, and where
+	sign_in_settings: SignInSettings
 
 
 # Opens the server dependencies when the server starts and releases them when it stops

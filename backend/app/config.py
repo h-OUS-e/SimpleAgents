@@ -55,6 +55,51 @@ MAX_LISTED_THREADS = 100
 MAX_LISTED_RUNS = 50
 
 # ------------------------------------------------------------------
+# Files
+# ------------------------------------------------------------------
+
+# Name the bucket that holds the bytes of every file
+FILE_BUCKET_NAME = "files"
+
+# Give up on reaching the file bucket after this long
+FILE_BUCKET_CONNECT_TIMEOUT_SECONDS = 5
+
+# Refuse an uploaded file that holds more bytes than this
+MAX_UPLOADED_FILE_BYTES = 20 * 1024 * 1024
+
+# Refuse an uploaded file whose content type is not listed here
+UPLOADED_FILE_CONTENT_TYPES = [
+	"image/png",
+	"image/jpeg",
+	"image/webp",
+	"image/gif",
+	"image/svg+xml",
+	"application/pdf",
+	"video/mp4",
+]
+
+# Keep a file link working this long after the backend signs it
+FILE_LINK_SECONDS = 300
+
+# Return at most this many files when the frontend lists them, the newest first
+MAX_LISTED_FILES = 100
+
+# Embed a saved file in the background when its content type is listed here, or none when empty
+EMBEDDED_FILE_CONTENT_TYPES = ["image/png", "image/jpeg"]
+
+# Name the Google model that embeds files, which is saved with every embedding
+FILE_EMBEDDING_MODEL = "gemini-embedding-2"
+
+# Ask the model for this many numbers per embedding, which the file_embeddings table also fixes
+FILE_EMBEDDING_SIZE = 768
+
+# Return at most this many files when the frontend asks for the files similar to one
+MAX_SIMILAR_FILES = 12
+
+# Embed at most this many files in one pass over the files that have no embedding
+MAX_FILES_EMBEDDED_PER_PASS = 100
+
+# ------------------------------------------------------------------
 # Frontend
 # ------------------------------------------------------------------
 

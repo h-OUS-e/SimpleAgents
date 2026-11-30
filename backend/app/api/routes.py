@@ -7,20 +7,36 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, statu
 
 from app.api.connection import Connection
 from app.api.server_dependencies import ServerDependencies
-from app.config import LOCAL_USER_ID
+from app.authenticator import AuthenticationError
 from app.run_history import RunHistoryError, SavedRun, SavedThread
+from app.sign_in import SignInSettings
 
 router = APIRouter()
-
-
-# Return the user a request acts for, who is the local user while the backend has no sign-in
-def read_owner_id() -> UUID:
-	return LOCAL_USER_ID
 
 
 # Return the server dependencies that were opened when the server started
 def read_server_dependencies(request: Request) -> ServerDependencies:
 	return request.app.state.server_dependencies
+
+
+# Return the access token a request carries in its Authorization header, or None
+def read_access_token(request: Request) -> str | None:
+	scheme, _, access_token = request.headers.get("authorization", "").partition(" ")
+	return access_token if scheme.lower() == "bearer" and access_token else None
+
+
+# Return the user a request acts for, refusing a request that must sign in and has not
+async def read_owner_id(request: Request) -> UUID:
+	authenticator = read_server_dependencies(request).authenticator
+	try:
+		authenticated_user = await authenticator.authenticate(read_access_token(request))
+	except AuthenticationError as authentication_error:
+		raise HTTPException(
+			status.HTTP_401_UNAUTHORIZED,
+			str(authentication_error),
+			headers={"WWW-Authenticate": "Bearer"},
+		) from authentication_error
+	return authenticated_user.user_id
 
 
 OwnerId = Annotated[UUID, Depends(read_owner_id)]
@@ -34,14 +50,26 @@ OpenServerDependencies = Annotated[ServerDependencies, Depends(read_server_depen
 
 # Serve one connection per browser tab until the frontend closes it
 @router.websocket("/connection")
-async def serve_connection(websocket: WebSocket, owner_id: OwnerId) -> None:
+async def serve_connection(websocket: WebSocket) -> None:
+	server_dependencies: ServerDependencies = websocket.app.state.server_dependencies
 	connection = Connection(
 		websocket,
 		websocket.app.state.run_registry,
-		websocket.app.state.server_dependencies.graph_definitions,
-		owner_id,
+		server_dependencies.graph_definitions,
+		server_dependencies.authenticator,
 	)
 	await connection.serve()
+
+
+# ------------------------------------------------------------------
+# Sign-in
+# ------------------------------------------------------------------
+
+
+# Tell the frontend whether to sign the user in, and where, before it knows any user
+@router.get("/sign-in")
+async def read_sign_in_settings(server_dependencies: OpenServerDependencies) -> SignInSettings:
+	return server_dependencies.sign_in_settings
 
 
 # ------------------------------------------------------------------

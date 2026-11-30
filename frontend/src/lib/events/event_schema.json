@@ -2,6 +2,38 @@
 	"$schema": "http://json-schema.org/draft-07/schema#",
 	"title": "Events",
 	"definitions": {
+		"ConnectionAuthenticateData": {
+			"additionalProperties": false,
+			"properties": {
+				"access_token": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"access_token"
+			],
+			"title": "ConnectionAuthenticateData",
+			"type": "object"
+		},
+		"ConnectionAuthenticateEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "connection-authenticate",
+					"default": "connection-authenticate",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/ConnectionAuthenticateData"
+				}
+			},
+			"required": [
+				"type",
+				"data"
+			],
+			"title": "ConnectionAuthenticateEvent",
+			"type": "object"
+		},
 		"EmptyData": {
 			"additionalProperties": false,
 			"properties": {},
@@ -156,6 +188,7 @@
 		"ClientEvent": {
 			"discriminator": {
 				"mapping": {
+					"connection-authenticate": "#/definitions/ConnectionAuthenticateEvent",
 					"run-cancel": "#/definitions/RunCancelEvent",
 					"run-create": "#/definitions/RunCreateEvent",
 					"run-replay": "#/definitions/RunReplayEvent",
@@ -175,6 +208,9 @@
 				},
 				{
 					"$ref": "#/definitions/RunReplayEvent"
+				},
+				{
+					"$ref": "#/definitions/ConnectionAuthenticateEvent"
 				}
 			]
 		},

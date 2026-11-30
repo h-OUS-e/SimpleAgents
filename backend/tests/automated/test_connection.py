@@ -5,6 +5,7 @@ import time
 import weakref
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +29,7 @@ from tests.automated.article_client import (
 	create_writer_model,
 	receive_run_events,
 )
+from tests.automated.fake_authenticator import FakeAuthenticator, authenticate_connection
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_tavily_client import SEARCH_HITS, FakeTavilyClient
 
@@ -515,3 +517,110 @@ def test_a_client_event_the_server_cannot_act_on_gets_a_connection_error(
 
 	assert server_event["type"] == "connection-error"
 	assert expected_error in server_event["data"]["error_message"]
+
+
+# ------------------------------------------------------------------
+# Sign-in
+# ------------------------------------------------------------------
+
+OWNER_ID = UUID(int=201)
+OTHER_OWNER_ID = UUID(int=202)
+ACCESS_TOKEN = "access-token-of-the-owner"
+OTHER_ACCESS_TOKEN = "access-token-of-the-other-owner"
+
+
+# Create an authenticator that requires sign-in and knows two users by their access tokens
+def create_authenticator() -> FakeAuthenticator:
+	return FakeAuthenticator({ACCESS_TOKEN: OWNER_ID, OTHER_ACCESS_TOKEN: OTHER_OWNER_ID})
+
+
+def test_a_connection_acts_on_no_client_event_before_it_is_authenticated(
+	writer_model: FakeChatModel,
+):
+	planner_model = create_planner_model()
+	client = create_client(planner_model, writer_model, authenticator=create_authenticator())
+
+	with client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_event = websocket.receive_json()
+
+	assert server_event["type"] == "connection-error"
+	assert server_event["run_id"] == RUN_ID
+	assert "connection-authenticate" in server_event["data"]["error_message"]
+	assert planner_model.received_messages == []
+
+
+def test_an_authenticated_connection_runs_a_graph(writer_model: FakeChatModel):
+	client = create_client(
+		create_planner_model(), writer_model, authenticator=create_authenticator()
+	)
+
+	with client:
+		with client.websocket_connect("/connection") as websocket:
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	assert server_events[0]["type"] == "run-start"
+	assert server_events[-1]["data"]["run_status"] == "completed"
+
+
+def test_an_access_token_the_server_does_not_know_leaves_the_connection_unauthenticated(
+	writer_model: FakeChatModel,
+):
+	client = create_client(
+		create_planner_model(), writer_model, authenticator=create_authenticator()
+	)
+
+	with client:
+		with client.websocket_connect("/connection") as websocket:
+			authenticate_connection(websocket, "forged")
+			refused_token_event = websocket.receive_json()
+			create_run(websocket)
+			refused_run_event = websocket.receive_json()
+
+	assert refused_token_event["type"] == "connection-error"
+	assert "not valid" in refused_token_event["data"]["error_message"]
+	assert "connection-authenticate" in refused_run_event["data"]["error_message"]
+
+
+def test_a_connection_cannot_change_the_user_it_acts_for(writer_model: FakeChatModel):
+	client = create_client(
+		create_planner_model(), writer_model, authenticator=create_authenticator()
+	)
+
+	with client:
+		with client.websocket_connect("/connection") as websocket:
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			authenticate_connection(websocket, OTHER_ACCESS_TOKEN)
+			server_event = websocket.receive_json()
+
+	assert server_event["type"] == "connection-error"
+	assert "cannot change the user" in server_event["data"]["error_message"]
+
+
+def test_a_connection_with_an_expired_access_token_must_authenticate_again(
+	writer_model: FakeChatModel,
+):
+	authenticator = create_authenticator()
+	authenticator.expires_at_by_access_token[ACCESS_TOKEN] = datetime.now(UTC) - timedelta(
+		seconds=1
+	)
+	client = create_client(create_planner_model(), writer_model, authenticator=authenticator)
+
+	with client:
+		with client.websocket_connect("/connection") as websocket:
+			# Authenticate with a token that has already expired, then with a renewed one
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			create_run(websocket)
+			expired_event = websocket.receive_json()
+
+			del authenticator.expires_at_by_access_token[ACCESS_TOKEN]
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	assert expired_event["type"] == "connection-error"
+	assert "has expired" in expired_event["data"]["error_message"]
+	assert server_events[-1]["data"]["run_status"] == "completed"

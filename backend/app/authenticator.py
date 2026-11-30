@@ -1,0 +1,55 @@
+"""Define how the api layer learns which user a request acts for."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Protocol
+from uuid import UUID
+
+from app.config import LOCAL_USER_ID
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+	user_id: UUID
+	# Holds when the access token stops being valid, or None when the user needs no token
+	expires_at: datetime | None
+
+	# Return whether the access token has stopped being valid
+	def has_expired(self) -> bool:
+		return self.expires_at is not None and self.expires_at <= datetime.now(UTC)
+
+
+class AuthenticationError(Exception):
+	"""Report an access token that is missing, invalid or expired."""
+
+
+class Authenticator(Protocol):
+	# Tells whether a request must carry an access token to act for a user
+	is_sign_in_required: bool
+
+	async def authenticate(self, access_token: str | None) -> AuthenticatedUser:
+		"""Find the user a request acts for.
+
+		Args:
+			access_token: The access token the request carries, or None when it carries none.
+
+		Returns:
+			The user, who owns every row the request reads and writes.
+
+		Raises:
+			AuthenticationError: Sign-in is required and the access token is missing or
+				not valid.
+		"""
+		...
+
+
+class LocalUserAuthenticator:
+	"""Let every request act for one fixed user, for a backend that runs without sign-in."""
+
+	is_sign_in_required = False
+
+	def __init__(self, user_id: UUID = LOCAL_USER_ID) -> None:
+		self._user_id = user_id
+
+	async def authenticate(self, access_token: str | None) -> AuthenticatedUser:
+		return AuthenticatedUser(user_id=self._user_id, expires_at=None)

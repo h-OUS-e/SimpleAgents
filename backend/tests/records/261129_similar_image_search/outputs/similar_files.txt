@@ -1,0 +1,20 @@
+Similar to red_circle.png, most similar first:
+  small_red_circle.png | 96% similar
+  blue_square.png | 76% similar
+  small_blue_square.png | 76% similar
+  sunset_hills.png | 75% similar
+  noon_hills.png | 72% similar
+
+Similar to blue_square.png, most similar first:
+  small_blue_square.png | 96% similar
+  red_circle.png | 76% similar
+  small_red_circle.png | 75% similar
+  noon_hills.png | 70% similar
+  sunset_hills.png | 67% similar
+
+Similar to sunset_hills.png, most similar first:
+  noon_hills.png | 92% similar
+  small_red_circle.png | 75% similar
+  red_circle.png | 75% similar
+  small_blue_square.png | 69% similar
+  blue_square.png | 67% similar

@@ -9,7 +9,8 @@
  * This interface was referenced by `Events`'s JSON-Schema
  * via the `definition` "ClientEvent".
  */
-export type ClientEvent = RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent;
+export type ClientEvent =
+	RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent | ConnectionAuthenticateEvent;
 /**
  * This interface was referenced by `Events`'s JSON-Schema
  * via the `definition` "ServerEvent".
@@ -33,6 +34,21 @@ export type ServerEvent =
 
 export interface Events {
 	[k: string]: unknown;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ConnectionAuthenticateData".
+ */
+export interface ConnectionAuthenticateData {
+	access_token: string;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "ConnectionAuthenticateEvent".
+ */
+export interface ConnectionAuthenticateEvent {
+	type: 'connection-authenticate';
+	data: ConnectionAuthenticateData;
 }
 /**
  * This interface was referenced by `Events`'s JSON-Schema

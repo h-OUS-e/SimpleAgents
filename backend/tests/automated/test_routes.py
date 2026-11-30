@@ -22,10 +22,20 @@ from tests.automated.article_client import (
 	create_writer_model,
 	receive_run_events,
 )
+from tests.automated.fake_authenticator import (
+	FakeAuthenticator,
+	authenticate_connection,
+	build_authorization_header,
+)
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_run_history import FakeRunHistory
 
+OWNER_ID = UUID(int=201)
 OTHER_OWNER_ID = UUID(int=202)
+
+# Names the access token of each of the two users a server with sign-in knows
+ACCESS_TOKEN = "access-token-of-the-owner"
+OTHER_ACCESS_TOKEN = "access-token-of-the-other-owner"
 
 # ------------------------------------------------------------------
 # Helpers
@@ -39,6 +49,16 @@ def complete_run(
 	with client.websocket_connect("/connection") as websocket:
 		create_run(websocket, run_id=run_id, thread_id=thread_id, topic=topic)
 		receive_run_events(websocket)
+
+
+# Create a client of a server that requires sign-in and knows two users by their access tokens
+def create_signed_in_client(planner_model: FakeChatModel | None = None) -> TestClient:
+	authenticator = FakeAuthenticator({ACCESS_TOKEN: OWNER_ID, OTHER_ACCESS_TOKEN: OTHER_OWNER_ID})
+	return create_client(
+		planner_model or create_planner_model(),
+		create_writer_model(),
+		authenticator=authenticator,
+	)
 
 
 @pytest.fixture
@@ -231,15 +251,16 @@ def test_another_user_reads_none_of_the_threads_and_runs(client: TestClient):
 def test_another_user_cannot_cancel_a_run():
 	planner_model = create_planner_model(piece_delay_seconds=0.05)
 
-	with create_client(planner_model, create_writer_model()) as client:
+	with create_signed_in_client(planner_model) as client:
 		with client.websocket_connect("/connection") as websocket:
+			authenticate_connection(websocket, ACCESS_TOKEN)
 			create_run(websocket)
 			while websocket.receive_json()["type"] != "field-start":
 				pass
 
 			# Open a second connection as another user and try to cancel the run of the first
-			client.app.dependency_overrides[read_owner_id] = lambda: OTHER_OWNER_ID
 			with client.websocket_connect("/connection") as other_websocket:
+				authenticate_connection(other_websocket, OTHER_ACCESS_TOKEN)
 				other_websocket.send_json({"type": "run-cancel", "run_id": RUN_ID})
 				other_server_event = other_websocket.receive_json()
 
@@ -248,3 +269,53 @@ def test_another_user_cannot_cancel_a_run():
 	assert other_server_event["type"] == "connection-error"
 	assert f"no run with run_id '{RUN_ID}'" in other_server_event["data"]["error_message"]
 	assert server_events[-1]["data"]["run_status"] == "completed"
+
+
+# ------------------------------------------------------------------
+# Sign-in
+# ------------------------------------------------------------------
+
+
+def test_refuses_a_request_without_an_access_token_when_sign_in_is_required():
+	with create_signed_in_client() as client:
+		threads_response = client.get("/threads")
+		files_response = client.get("/files")
+
+	assert threads_response.status_code == 401
+	assert "sign in first" in threads_response.json()["detail"]
+	assert threads_response.headers["www-authenticate"] == "Bearer"
+	assert files_response.status_code == 401
+
+
+def test_refuses_an_access_token_it_does_not_know():
+	with create_signed_in_client() as client:
+		threads_response = client.get("/threads", headers=build_authorization_header("forged"))
+
+	assert threads_response.status_code == 401
+	assert "not valid" in threads_response.json()["detail"]
+
+
+def test_each_access_token_reads_the_threads_of_its_own_user():
+	with create_signed_in_client() as client:
+		with client.websocket_connect("/connection") as websocket:
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			create_run(websocket)
+			receive_run_events(websocket)
+
+		threads = client.get("/threads", headers=build_authorization_header(ACCESS_TOKEN)).json()
+		other_threads = client.get(
+			"/threads", headers=build_authorization_header(OTHER_ACCESS_TOKEN)
+		).json()
+
+	assert [thread["thread_id"] for thread in threads] == [THREAD_ID]
+	assert other_threads == []
+
+
+def test_tells_the_frontend_whether_sign_in_is_required(client: TestClient):
+	with client:
+		sign_in_settings = client.get("/sign-in").json()
+	with create_signed_in_client() as signed_in_client:
+		required_sign_in_settings = signed_in_client.get("/sign-in").json()
+
+	assert sign_in_settings["is_sign_in_required"] is False
+	assert required_sign_in_settings["is_sign_in_required"] is True

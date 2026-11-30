@@ -10,8 +10,10 @@ from pydantic import ValidationError
 
 from app.adapters.client_event_adapter import ClientEventError, build_graph_input
 from app.api.runs import Run, RunRegistry
+from app.authenticator import AuthenticatedUser, AuthenticationError, Authenticator
 from app.events import (
 	ClientEvent,
+	ConnectionAuthenticateEvent,
 	ConnectionErrorData,
 	ConnectionErrorEvent,
 	EventModel,
@@ -29,6 +31,10 @@ class Connection:
 
 	A connection can follow many runs at once. Closing it stops the delivery of
 	their run events but leaves the runs themselves in progress.
+
+	A browser cannot send an access token when it opens a WebSocket, so when sign-in is
+	required the connection acts on no client event until a `connection-authenticate`
+	client event has named its user.
 	"""
 
 	def __init__(
@@ -36,12 +42,13 @@ class Connection:
 		websocket: WebSocket,
 		run_registry: RunRegistry,
 		graph_definitions: Mapping[str, GraphDefinition],
-		owner_id: UUID,
+		authenticator: Authenticator,
 	) -> None:
 		self._websocket = websocket
-		self._owner_id = owner_id
 		self._run_registry = run_registry
 		self._graph_definitions = graph_definitions
+		self._authenticator = authenticator
+		self._authenticated_user: AuthenticatedUser | None = None
 		self._unsent_server_events: asyncio.Queue[str] = asyncio.Queue()
 
 		# Reference followed runs weakly, so only the run registry decides how long a run is kept
@@ -52,9 +59,14 @@ class Connection:
 		await self._websocket.accept()
 		sending = asyncio.create_task(self._send_server_events())
 
+		# Name the user at once when no sign-in is required, since no client event will
+		if not self._authenticator.is_sign_in_required:
+			self._authenticated_user = await self._authenticator.authenticate(None)
+
 		try:
+			# Act on one client event at a time, so an event waits for the sign-in sent before it
 			async for client_event_text in self._websocket.iter_text():
-				self._handle_client_event_text(client_event_text)
+				await self._handle_client_event_text(client_event_text)
 		except WebSocketDisconnect:
 			pass
 		finally:
@@ -90,7 +102,7 @@ class Connection:
 	# ------------------------------------------------------------------
 
 	# Validate the text of a client event and act on it
-	def _handle_client_event_text(self, client_event_text: str) -> None:
+	async def _handle_client_event_text(self, client_event_text: str) -> None:
 		try:
 			client_event = client_event_validator.validate_json(client_event_text)
 		except ValidationError as validation_error:
@@ -98,19 +110,26 @@ class Connection:
 			return
 
 		try:
-			self._handle_client_event(client_event)
+			await self._handle_client_event(client_event)
 		except ClientEventError as client_event_error:
-			self._queue_connection_error(str(client_event_error), client_event.run_id)
+			self._queue_connection_error(
+				str(client_event_error), getattr(client_event, "run_id", None)
+			)
 
 	# Act on one validated client event
-	def _handle_client_event(self, client_event: ClientEvent) -> None:
+	async def _handle_client_event(self, client_event: ClientEvent) -> None:
+		if isinstance(client_event, ConnectionAuthenticateEvent):
+			await self._authenticate(client_event.data.access_token)
+			return
+
+		owner_id = self._read_owner_id()
 		if isinstance(client_event, RunCreateEvent):
-			self._create_run(client_event)
+			self._create_run(client_event, owner_id)
 			return
 
 		# Treat the run of another user as unknown, so a run id reveals nothing about it
 		run = self._run_registry.get_run(client_event.run_id)
-		if run is None or run.owner_id != self._owner_id:
+		if run is None or run.owner_id != owner_id:
 			raise ClientEventError(f"no run with run_id '{client_event.run_id}'")
 
 		if isinstance(client_event, RunCancelEvent):
@@ -120,8 +139,42 @@ class Connection:
 		elif isinstance(client_event, RunReplayEvent):
 			self._follow_run(run, client_event.data.after_sequence)
 
+	# ------------------------------------------------------------------
+	# Sign-in
+	# ------------------------------------------------------------------
+
+	# Name the user of the connection from an access token, or renew the token of that user
+	async def _authenticate(self, access_token: str) -> None:
+		try:
+			authenticated_user = await self._authenticator.authenticate(access_token)
+		except AuthenticationError as authentication_error:
+			raise ClientEventError(str(authentication_error)) from authentication_error
+
+		# Refuse the token of another user, since the runs this connection follows have an owner
+		connection_user = self._authenticated_user
+		if connection_user is not None and connection_user.user_id != authenticated_user.user_id:
+			raise ClientEventError("a connection cannot change the user it acts for")
+
+		self._authenticated_user = authenticated_user
+
+	# Return the user the connection acts for, refusing a connection that has named none
+	def _read_owner_id(self) -> UUID:
+		if self._authenticated_user is None:
+			raise ClientEventError(
+				"send a connection-authenticate client event before any other client event"
+			)
+		if self._authenticated_user.has_expired():
+			raise ClientEventError(
+				"the access token of this connection has expired, so authenticate it again"
+			)
+		return self._authenticated_user.user_id
+
+	# ------------------------------------------------------------------
+	# Runs
+	# ------------------------------------------------------------------
+
 	# Start the run a `run-create` client event asks for and follow it from its first event
-	def _create_run(self, run_create_event: RunCreateEvent) -> None:
+	def _create_run(self, run_create_event: RunCreateEvent, owner_id: UUID) -> None:
 		graph_name = run_create_event.data.graph_name
 		graph_definition = self._graph_definitions.get(graph_name)
 		if graph_definition is None:
@@ -134,7 +187,7 @@ class Connection:
 				graph_definition,
 				run_create_event.data.thread_id,
 				graph_input,
-				self._owner_id,
+				owner_id,
 			)
 		except ValueError as run_error:
 			raise ClientEventError(str(run_error)) from run_error
