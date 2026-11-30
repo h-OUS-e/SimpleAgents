@@ -17,10 +17,10 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 ## Build in this order
 
 1. Write each tool and its automated tests before any agent, following "Add a tool". A tool behaves the same on every run, so prove it while nothing else can be at fault. Done when `uv run pytest` passes with a fake of whatever each tool reaches outside the server.
-2. Build the graph with one agent that holds every tool, as its only node. In `AGENT_MODELS`, give that agent the strongest model available, so a wrong graph output cannot be blamed on a weak model. Done when the four steps of "Add a graph" are complete and an automated test runs the graph on `FakeChatModel`.
+2. Build the graph with one agent that holds every tool, as its only node. In `backend/config.toml`, give that agent the strongest model available, so a wrong graph output cannot be blamed on a weak model. Done when the four steps of "Add a graph" are complete and an automated test runs the graph on `FakeChatModel`.
 3. Run the node with `uv run python -m scripts.run_node <graph_name> <node_name>`, then read its run events and the state after it. An agent node calls its real model, so ask the user first.
 4. Name the bottleneck those run events show, then make the one change in the table that fits it. Repeat from 3 until the user accepts the graph output.
-5. Lower the model of one agent at a time in `AGENT_MODELS`, and run its node again after each change. Done when the user accepts the graph output on the models that remain.
+5. Lower the model of one agent at a time in `backend/config.toml`, and run its node again after each change. Done when the user accepts the graph output on the models that remain.
 
 | Bottleneck | Change | Example in `article` |
 |---|---|---|
@@ -45,4 +45,4 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - Carry a file as its file id in the state and in the graph output. A node saves and reads the bytes through `runtime.context.file_storage`, since every checkpoint copies the whole state.
 - Put in the graph output everything a page needs to show the run again, since a saved run keeps nothing else. `build_article_graph_output` reports `section_texts` for that reason.
 - Take every model, the checkpointer, and every tool as optional arguments of `build_<graph_name>_graph_definition`, so an automated test can pass fakes.
-- Name the graph, each agent, and each node that is a plain function with a constant: `ARTICLE_GRAPH_NAME`, `PLANNER_AGENT_NAME`, `ASSEMBLE_NODE_NAME`. `config.py` and the node input files are keyed by those names.
+- Name the graph, each agent, and each node that is a plain function with a constant: `ARTICLE_GRAPH_NAME`, `PLANNER_AGENT_NAME`, `ASSEMBLE_NODE_NAME`. `config.toml` and the node input files are keyed by those names.

@@ -11,6 +11,7 @@ from app.database.file_library import FileLibraryError
 from app.database.postgres_file_library import PostgresFileLibrary, build_file_key
 from app.database.postgres_run_history import PostgresRunHistory
 from app.database.tables.table_row import create_row_id
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_file_embedder import FakeFileEmbedder, build_embedding
 
 FILE_BYTES = b"\x89PNG not a real image"
@@ -32,7 +33,7 @@ def file_embedder() -> FakeFileEmbedder:
 def file_library(
 	database: Database, file_bucket: FileBucket, file_embedder: FakeFileEmbedder
 ) -> PostgresFileLibrary:
-	return PostgresFileLibrary(database, file_bucket, file_embedder)
+	return PostgresFileLibrary(database, file_bucket, file_embedder, DEFAULT_SETTINGS.files)
 
 
 # Save a file of an owner, wait for its embedding, and return its id
@@ -158,7 +159,7 @@ async def test_deletes_a_file_with_its_bytes(
 async def test_a_file_outlives_the_thread_of_the_run_that_made_it(
 	database: Database, file_library: PostgresFileLibrary, owner_id: UUID
 ) -> None:
-	run_history = PostgresRunHistory(database)
+	run_history = PostgresRunHistory(database, DEFAULT_SETTINGS.runs)
 	thread_id = create_row_id()
 	run_id = create_row_id()
 	await run_history.save_run_start(owner_id, run_id, thread_id, "article", {"topic": "rain"})
@@ -198,7 +199,7 @@ async def test_finds_the_most_similar_files_of_the_owner_first(
 	assert similar_files[1].similarity == pytest.approx(0.0, abs=1e-6)
 
 
-async def test_does_not_embed_a_content_type_config_does_not_list(
+async def test_does_not_embed_a_content_type_the_settings_do_not_list(
 	file_library: PostgresFileLibrary, file_embedder: FakeFileEmbedder, owner_id: UUID
 ) -> None:
 	file_id = await save_file(file_library, owner_id, content_type="application/pdf")
@@ -242,7 +243,9 @@ async def test_embeds_every_file_again_after_the_model_changes(
 		{b"night": build_embedding(1.0, 0.0), b"dusk": build_embedding(0.0, 1.0)},
 		embedding_model="other-fake-embedding-model",
 	)
-	other_file_library = PostgresFileLibrary(database, file_bucket, other_file_embedder)
+	other_file_library = PostgresFileLibrary(
+		database, file_bucket, other_file_embedder, DEFAULT_SETTINGS.files
+	)
 	embedded_file_count = await other_file_library.embed_missing_files(owner_id)
 	similar_files = await other_file_library.search_similar_files(owner_id, night_file_id)
 

@@ -14,6 +14,7 @@ from app.database.database import Database
 from app.database.file_bucket import FileBucket, FileBucketSettings
 from app.database.tables.table_row import create_row_id
 from app.database.tables.users import create_user
+from tests.automated.default_settings import DEFAULT_SETTINGS
 
 # Names the database of `supabase start`, so a test can never write to a hosted database
 LOCAL_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
@@ -66,7 +67,7 @@ async def database(is_postgres_running: bool) -> AsyncGenerator[Database]:
 	if not is_postgres_running:
 		pytest.skip("Postgres is not running. Start it with `supabase start` in the repo root.")
 
-	database = Database(LOCAL_DATABASE_URL)
+	database = Database(LOCAL_DATABASE_URL, DEFAULT_SETTINGS.database)
 	await database.open()
 	yield database
 	await database.close()
@@ -79,7 +80,9 @@ async def database(is_postgres_running: bool) -> AsyncGenerator[Database]:
 
 # Create the file bucket the tests use on the local Supabase stack
 def create_test_file_bucket() -> FileBucket:
-	return FileBucket(LOCAL_FILE_BUCKET_SETTINGS, TEST_FILE_BUCKET_NAME)
+	return FileBucket(
+		LOCAL_FILE_BUCKET_SETTINGS, TEST_FILE_BUCKET_NAME, FILE_BUCKET_CONNECT_TIMEOUT_SECONDS
+	)
 
 
 # Report whether the local file bucket answers, asking it once for the whole test session

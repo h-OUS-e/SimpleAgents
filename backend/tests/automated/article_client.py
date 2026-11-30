@@ -14,6 +14,8 @@ from app.database.run_history import RunHistory
 from app.graphs.article.graph import build_article_graph_definition
 from app.graphs.graph_definition import GraphDefinition
 from app.server.sign_in.authenticator import Authenticator
+from app.settings import Settings
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_tavily_client import FakeTavilyClient, create_fake_search_web_tool
 from tests.automated.server_client import create_server_client
@@ -47,18 +49,20 @@ def create_writer_model() -> FakeChatModel:
 	return FakeChatModel(text_pieces=SECTION_TEXT_PIECES)
 
 
-# Build the article graph on the given fake models and a fake web search
+# Build the article graph from the settings, on the given fake models and a fake web search
 def build_fake_article_graph_definition(
 	planner_model: FakeChatModel,
 	writer_model: FakeChatModel,
 	checkpointer: BaseCheckpointSaver,
 	tavily_client: FakeTavilyClient | None = None,
+	settings: Settings = DEFAULT_SETTINGS,
 ) -> GraphDefinition:
 	return build_article_graph_definition(
+		settings,
+		checkpointer=checkpointer,
 		planner_model=planner_model,
 		writer_model=writer_model,
-		checkpointer=checkpointer,
-		search_web_tool=create_fake_search_web_tool(tavily_client),
+		search_web_tool=create_fake_search_web_tool(tavily_client, settings.tools.search_web),
 	)
 
 
@@ -69,6 +73,7 @@ def create_client(
 	run_history: RunHistory | None = None,
 	file_library: FileLibrary | None = None,
 	authenticator: Authenticator | None = None,
+	settings: Settings = DEFAULT_SETTINGS,
 ) -> TestClient:
 	"""Create a client of a server that runs the article graph and keeps everything in memory.
 
@@ -80,16 +85,23 @@ def create_client(
 		file_library: Where the server keeps files. A new fake when omitted.
 		authenticator: What names the user of each request. Every request acts for the
 			local user when omitted, as on a server without sign-in.
+		settings: The settings of the server and the graph. Those of `config.toml` when
+			omitted.
 
 	Returns:
 		The client, whose server starts when the client is entered as a context manager.
 	"""
 	checkpointer = InMemorySaver()
 	article_graph_definition = build_fake_article_graph_definition(
-		planner_model, writer_model, checkpointer, tavily_client
+		planner_model, writer_model, checkpointer, tavily_client, settings
 	)
 	return create_server_client(
-		[article_graph_definition], checkpointer, run_history, file_library, authenticator
+		[article_graph_definition],
+		checkpointer,
+		run_history,
+		file_library,
+		authenticator,
+		settings,
 	)
 
 

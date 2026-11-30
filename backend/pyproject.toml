@@ -49,7 +49,7 @@ asyncio_default_fixture_loop_scope = "function"
 root_package = "app"
 
 [[tool.importlinter.contracts]]
-name = "The graph side imports neither the server nor the database"
+name = "The graph side and the settings import neither the server nor the database"
 type = "forbidden"
 source_modules = [
 	"app.graphs",
@@ -58,6 +58,7 @@ source_modules = [
 	"app.ports",
 	"app.streaming",
 	"app.utils",
+	"app.settings",
 ]
 forbidden_modules = ["app.server", "app.database"]
 

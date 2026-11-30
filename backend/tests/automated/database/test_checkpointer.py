@@ -14,6 +14,7 @@ from tests.automated.article_client import (
 	create_writer_model,
 )
 from tests.automated.database.conftest import LOCAL_DATABASE_URL
+from tests.automated.default_settings import DEFAULT_SETTINGS
 
 
 # Build the article graph on fake models, keeping its checkpoints in the given database
@@ -44,7 +45,7 @@ async def test_a_thread_keeps_its_state_after_the_database_is_reopened(
 	await graph.ainvoke({"topic": "rain"}, thread_config, context=RunContext())
 
 	# Read the thread through a second database, as a restarted server would
-	reopened_database = Database(LOCAL_DATABASE_URL)
+	reopened_database = Database(LOCAL_DATABASE_URL, DEFAULT_SETTINGS.database)
 	await reopened_database.open()
 	try:
 		reopened_graph = await build_article_graph(reopened_database)

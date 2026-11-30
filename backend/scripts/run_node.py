@@ -2,7 +2,8 @@
 
 Run from the `backend/` folder with `uv run python -m scripts.run_node article planner`.
 The node input is read from `scripts/node_inputs/<graph_name>/<node_name>.json` unless
-`--node-input-path` names another file. An agent node calls its real model.
+`--node-input-path` names another file. The settings are read from `config.toml` unless
+`--settings-path` names another file. An agent node calls its real model.
 
 Each run event is printed as it arrives, as the JSON text a connection would send.
 """
@@ -20,10 +21,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import TypeAdapter
 
-from app.graphs.registry import UnknownGraphError, build_graph_definition
+from app.graphs.registry import GRAPH_NAMES, UnknownGraphError, build_graph_definition
 from app.graphs.run_context import RunContext
 from app.server.adapters.graph_event_adapter import GraphEventAdapter
 from app.server.events import build_run_event
+from app.settings import DEFAULT_SETTINGS_PATH, load_settings
 
 NODE_INPUTS_PATH = Path(__file__).resolve().parent / "node_inputs"
 
@@ -77,7 +79,7 @@ async def run_node(graph: CompiledStateGraph, node_name: str, node_input: Any) -
 	return final_state
 
 
-# Read the graph name, the node name, and the optional node input path from the command line
+# Read the graph name, the node name, and the optional file paths from the command line
 def parse_arguments() -> argparse.Namespace:
 	argument_parser = argparse.ArgumentParser(description="Run one node of a graph alone.")
 	argument_parser.add_argument("graph_name", help="The name of the graph, such as article.")
@@ -87,18 +89,26 @@ def parse_arguments() -> argparse.Namespace:
 		type=Path,
 		help="The JSON file holding the node input. Defaults to the file in scripts/node_inputs.",
 	)
+	argument_parser.add_argument(
+		"--settings-path",
+		type=Path,
+		default=DEFAULT_SETTINGS_PATH,
+		help="The TOML file holding the settings. Defaults to backend/config.toml.",
+	)
 	return argument_parser.parse_args()
 
 
 if __name__ == "__main__":
 	arguments = parse_arguments()
 
-	# Load the API keys the models need, as the server does on start
+	# Load the API keys the models need and the settings, as the server does on start
 	load_dotenv()
+	settings = load_settings(arguments.settings_path)
+	settings.check_graph_names(GRAPH_NAMES)
 
 	# Find the graph and check that it has the node
 	try:
-		graph = build_graph_definition(arguments.graph_name).graph
+		graph = build_graph_definition(arguments.graph_name, settings).graph
 	except UnknownGraphError:
 		sys.exit(f"unknown graph: {arguments.graph_name}")
 	node_names = list(graph.builder.nodes)

@@ -9,13 +9,6 @@ from langchain_core.tools import BaseTool
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 
-from app.config import AGENT_MAX_TOOL_CALLS, DEFAULT_MAX_TOOL_CALLS
-
-
-# Return how often this agent may call each of its tools in one run, as set in config.py
-def load_agent_max_tool_calls(graph_name: str, agent_name: str) -> int:
-	return AGENT_MAX_TOOL_CALLS.get(f"{graph_name}.{agent_name}", DEFAULT_MAX_TOOL_CALLS)
-
 
 # Create one middleware per tool, since a shared limit would also count the structured output
 def create_tool_call_limit_middlewares(

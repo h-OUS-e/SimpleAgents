@@ -12,6 +12,9 @@ from app.database.database import DatabaseConnection
 from app.database.tables.files import FileRow
 from app.database.tables.table_row import OwnedTableRow
 
+# Holds how many numbers each embedding has, which the vector column of the table fixes
+FILE_EMBEDDING_SIZE = 768
+
 
 class FileEmbeddingRow(OwnedTableRow):
 	table_name: ClassVar[str] = "file_embeddings"

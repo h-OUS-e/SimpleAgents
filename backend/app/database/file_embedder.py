@@ -7,7 +7,8 @@ from typing import Protocol
 from google import genai
 from google.genai import types
 
-from app.config import EMBEDDED_FILE_CONTENT_TYPES, FILE_EMBEDDING_MODEL, FILE_EMBEDDING_SIZE
+from app.database.tables.file_embeddings import FILE_EMBEDDING_SIZE
+from app.settings import FileSettings
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class FileEmbedder(Protocol):
 class GoogleFileEmbedder:
 	"""Embed files with a Google embedding model, which places images and text in one space."""
 
-	def __init__(self, google_api_key: str, embedding_model: str = FILE_EMBEDDING_MODEL) -> None:
+	def __init__(self, google_api_key: str, embedding_model: str) -> None:
 		self.embedding_model = embedding_model
 		self._google_client = genai.Client(api_key=google_api_key)
 
@@ -38,15 +39,19 @@ class GoogleFileEmbedder:
 		return list(embedding_response.embeddings[0].values)
 
 
-def create_file_embedder() -> FileEmbedder | None:
-	"""Create the embedder of the model config.py names.
+def create_file_embedder(file_settings: FileSettings) -> FileEmbedder | None:
+	"""Create the embedder of the model the settings name.
+
+	Args:
+		file_settings: The settings that name the embedding model and the content types
+			to embed.
 
 	Returns:
-		The embedder, or None when config.py embeds no content type or the environment holds
-		no API key. Files are then saved without an embedding, and `scripts.embed_files`
-		embeds them once a key is set.
+		The embedder, or None when the settings embed no content type or the environment
+		holds no API key. Files are then saved without an embedding, and
+		`scripts.embed_files` embeds them once a key is set.
 	"""
-	if not EMBEDDED_FILE_CONTENT_TYPES:
+	if not file_settings.embedded_file_content_types:
 		return None
 
 	# Start without the key, since only similar file search needs the embeddings
@@ -59,4 +64,4 @@ def create_file_embedder() -> FileEmbedder | None:
 		)
 		return None
 
-	return GoogleFileEmbedder(google_api_key)
+	return GoogleFileEmbedder(google_api_key, file_settings.file_embedding_model)

@@ -10,11 +10,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
-from app.config import (
-	DATABASE_CONNECTION_POOL_MAX_SIZE,
-	DATABASE_CONNECTION_POOL_MIN_SIZE,
-	DATABASE_OPEN_TIMEOUT_SECONDS,
-)
+from app.settings import DatabaseSettings
 
 DATABASE_URL_NAME = "DATABASE_URL"
 
@@ -68,12 +64,13 @@ async def use_checkpoint_schema(database_connection: DatabaseConnection) -> None
 # Create a pool that stays closed until the database opens it
 def create_database_connection_pool(
 	database_url: str,
+	database_settings: DatabaseSettings,
 	configure: Callable[[DatabaseConnection], Awaitable[None]] | None = None,
 ) -> AsyncConnectionPool[DatabaseConnection]:
 	return AsyncConnectionPool(
 		database_url,
-		min_size=DATABASE_CONNECTION_POOL_MIN_SIZE,
-		max_size=DATABASE_CONNECTION_POOL_MAX_SIZE,
+		min_size=database_settings.database_connection_pool_min_size,
+		max_size=database_settings.database_connection_pool_max_size,
 		open=False,
 		configure=configure,
 		# Commit outside a transaction and return rows as dicts, as LangGraph requires
@@ -89,12 +86,15 @@ class Database:
 	checkpoints through a pool of its own, which reads the checkpoint schema.
 	"""
 
-	def __init__(self, database_url: str) -> None:
-		self._database_connection_pool = create_database_connection_pool(database_url)
+	def __init__(self, database_url: str, database_settings: DatabaseSettings) -> None:
+		self._open_timeout_seconds = database_settings.database_open_timeout_seconds
+		self._database_connection_pool = create_database_connection_pool(
+			database_url, database_settings
+		)
 
 		# Keep the database connections LangGraph uses apart, since they read another schema
 		self.checkpoint_database_connection_pool = create_database_connection_pool(
-			database_url, configure=use_checkpoint_schema
+			database_url, database_settings, configure=use_checkpoint_schema
 		)
 
 	# ------------------------------------------------------------------
@@ -102,8 +102,9 @@ class Database:
 	# ------------------------------------------------------------------
 
 	# Open both pools and wait for the database to answer, so a wrong address fails here
-	async def open(self, open_timeout_seconds: float = DATABASE_OPEN_TIMEOUT_SECONDS) -> None:
+	async def open(self) -> None:
 		check_event_loop()
+		open_timeout_seconds = self._open_timeout_seconds
 
 		try:
 			await self._database_connection_pool.open(wait=True, timeout=open_timeout_seconds)
@@ -163,6 +164,6 @@ class Database:
 			yield database_connection
 
 
-# Create the database at the address the environment names
-def create_database() -> Database:
-	return Database(read_database_url())
+# Create the database at the address the environment names, with the pools the settings size
+def create_database(database_settings: DatabaseSettings) -> Database:
+	return Database(read_database_url(), database_settings)

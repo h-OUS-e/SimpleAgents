@@ -5,9 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
-from app.config import FILE_LINK_SECONDS, MAX_UPLOADED_FILE_BYTES, UPLOADED_FILE_CONTENT_TYPES
 from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
-from app.server.routes import OpenServerDependencies, OwnerId
+from app.server.routes import LoadedSettings, OpenServerDependencies, OwnerId
+from app.settings import FileSettings
 
 file_router = APIRouter()
 
@@ -25,9 +25,9 @@ class FileLink(BaseModel):
 
 
 # Return the content type of an upload, refusing one the backend does not accept
-def read_uploaded_content_type(request: Request) -> str:
+def read_uploaded_content_type(request: Request, file_settings: FileSettings) -> str:
 	content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-	if content_type not in UPLOADED_FILE_CONTENT_TYPES:
+	if content_type not in file_settings.uploaded_file_content_types:
 		raise HTTPException(
 			status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
 			f"files of type '{content_type or 'unknown'}' cannot be uploaded",
@@ -36,22 +36,23 @@ def read_uploaded_content_type(request: Request) -> str:
 
 
 # Read the bytes of an upload, refusing it as soon as it holds more bytes than allowed
-async def read_uploaded_bytes(request: Request) -> bytes:
-	max_megabytes = MAX_UPLOADED_FILE_BYTES // (1024 * 1024)
+async def read_uploaded_bytes(request: Request, file_settings: FileSettings) -> bytes:
+	max_uploaded_file_bytes = file_settings.max_uploaded_file_bytes
+	max_megabytes = max_uploaded_file_bytes // (1024 * 1024)
 	too_large_error = HTTPException(
 		status.HTTP_413_CONTENT_TOO_LARGE, f"the file is larger than {max_megabytes} MB"
 	)
 
 	# Refuse by the size the browser declares, before reading anything
 	declared_byte_size = request.headers.get("content-length", "")
-	if declared_byte_size.isdigit() and int(declared_byte_size) > MAX_UPLOADED_FILE_BYTES:
+	if declared_byte_size.isdigit() and int(declared_byte_size) > max_uploaded_file_bytes:
 		raise too_large_error
 
 	# Count the bytes as they arrive, since the declared size can be missing or wrong
 	file_bytes = bytearray()
 	async for body_bytes in request.stream():
 		file_bytes.extend(body_bytes)
-		if len(file_bytes) > MAX_UPLOADED_FILE_BYTES:
+		if len(file_bytes) > max_uploaded_file_bytes:
 			raise too_large_error
 
 	if not file_bytes:
@@ -69,6 +70,7 @@ async def upload_file(
 	file_id: UUID,
 	request: Request,
 	server_dependencies: OpenServerDependencies,
+	settings: LoadedSettings,
 	owner_id: OwnerId,
 	file_name: str | None = None,
 ) -> SavedFile:
@@ -77,8 +79,8 @@ async def upload_file(
 	Uploading the same id again returns the file saved the first time, so the frontend
 	can repeat an upload whose answer it never received.
 	"""
-	content_type = read_uploaded_content_type(request)
-	file_bytes = await read_uploaded_bytes(request)
+	content_type = read_uploaded_content_type(request, settings.files)
+	file_bytes = await read_uploaded_bytes(request, settings.files)
 
 	try:
 		return await server_dependencies.file_library.save_file(
@@ -101,12 +103,17 @@ async def list_files(
 # Exchange the id of a file of the owner for a link that loads it for a short time
 @file_router.get("/files/{file_id}/link")
 async def create_file_link(
-	file_id: UUID, server_dependencies: OpenServerDependencies, owner_id: OwnerId
+	file_id: UUID,
+	server_dependencies: OpenServerDependencies,
+	settings: LoadedSettings,
+	owner_id: OwnerId,
 ) -> FileLink:
 	file_link = await server_dependencies.file_library.create_file_link(owner_id, file_id)
 	if file_link is None:
 		raise HTTPException(status.HTTP_404_NOT_FOUND, f"no file with file_id '{file_id}'")
-	return FileLink(file_id=file_id, file_link=file_link, link_seconds=FILE_LINK_SECONDS)
+	return FileLink(
+		file_id=file_id, file_link=file_link, link_seconds=settings.files.file_link_seconds
+	)
 
 
 # Delete one file of the owner, together with its bytes

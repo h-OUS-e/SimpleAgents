@@ -17,7 +17,7 @@ from app.graphs.article.nodes import assemble_article, start_section_writers
 from app.graphs.article.state import ArticleGraphInput, ArticleState
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
-from app.middleware.tool_calls import load_agent_max_tool_calls
+from app.settings import Settings
 from app.streaming.stream_transformers import create_stream_transformers
 from app.tools.search_web import create_search_web_tool
 from app.utils.models import load_agent_model
@@ -43,29 +43,36 @@ def build_article_graph_output(final_state: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_article_graph_definition(
+	settings: Settings,
+	checkpointer: BaseCheckpointSaver | None = None,
 	planner_model: BaseChatModel | None = None,
 	writer_model: BaseChatModel | None = None,
-	checkpointer: BaseCheckpointSaver | None = None,
 	search_web_tool: BaseTool | None = None,
 ) -> GraphDefinition:
 	"""Build and compile the article graph.
 
 	Args:
-		planner_model: The chat model of the planner agent. Loaded from config.py when omitted.
-		writer_model: The chat model of the writer agent. Loaded from config.py when omitted.
+		settings: The settings that name the model and the tool call limit of each agent,
+			and how the search_web tool searches.
 		checkpointer: Where checkpoints are kept. The graph keeps none when omitted.
+		planner_model: The chat model of the planner agent. Loaded from the settings when omitted.
+		writer_model: The chat model of the writer agent. Loaded from the settings when omitted.
 		search_web_tool: The tool the planner searches the web with. Created when omitted.
 
 	Returns:
 		The graph definition the server uses to run the article graph.
 	"""
-	# Load the models named in config.py unless the caller supplies its own
-	planner_model = planner_model or load_agent_model(ARTICLE_GRAPH_NAME, PLANNER_AGENT_NAME)
-	writer_model = writer_model or load_agent_model(ARTICLE_GRAPH_NAME, WRITER_AGENT_NAME)
+	# Read the model and the tool call limit of each agent from the settings
+	planner_settings = settings.read_agent_settings(ARTICLE_GRAPH_NAME, PLANNER_AGENT_NAME)
+	writer_settings = settings.read_agent_settings(ARTICLE_GRAPH_NAME, WRITER_AGENT_NAME)
+
+	# Load the models the settings name unless the caller supplies its own
+	planner_model = planner_model or load_agent_model(planner_settings.model)
+	writer_model = writer_model or load_agent_model(writer_settings.model)
 
 	# Give the planner its tools and the limit on how often it may call each one
-	planner_tools = [search_web_tool or create_search_web_tool()]
-	planner_max_tool_calls = load_agent_max_tool_calls(ARTICLE_GRAPH_NAME, PLANNER_AGENT_NAME)
+	planner_tools = [search_web_tool or create_search_web_tool(settings.tools.search_web)]
+	planner_max_tool_calls = planner_settings.max_tool_calls
 
 	# Add the nodes
 	graph_builder = StateGraph(ArticleState, context_schema=RunContext)

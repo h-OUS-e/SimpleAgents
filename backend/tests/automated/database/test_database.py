@@ -19,6 +19,7 @@ from app.database.database import (
 )
 from tests.automated.database.conftest import LOCAL_DATABASE_URL
 from tests.automated.database.table_writes import create_thread, insert_thread, read_thread_ids
+from tests.automated.default_settings import DEFAULT_SETTINGS
 
 # ------------------------------------------------------------------
 # Owner transactions
@@ -118,7 +119,7 @@ async def test_refuses_a_database_that_does_not_answer(monkeypatch: pytest.Monke
 		raise PoolTimeout("pool initialization incomplete")
 
 	monkeypatch.setattr(AsyncConnectionPool, "open", fail_to_open)
-	database = Database(LOCAL_DATABASE_URL)
+	database = Database(LOCAL_DATABASE_URL, DEFAULT_SETTINGS.database)
 
 	with pytest.raises(UnreachableDatabaseError):
 		await database.open()
@@ -131,7 +132,7 @@ async def test_refuses_a_database_that_does_not_answer(monkeypatch: pytest.Monke
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows has the ProactorEventLoop")
 def test_refuses_the_event_loop_psycopg_cannot_use() -> None:
-	database = Database(LOCAL_DATABASE_URL)
+	database = Database(LOCAL_DATABASE_URL, DEFAULT_SETTINGS.database)
 
 	with pytest.raises(UnsupportedEventLoopError):
 		asyncio.run(database.open(), loop_factory=asyncio.ProactorEventLoop)

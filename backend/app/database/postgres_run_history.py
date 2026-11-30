@@ -5,12 +5,12 @@ from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 
-from app.config import MAX_LISTED_RUNS, MAX_LISTED_THREADS
 from app.database.database import Database
 from app.database.run_history import FinishedRunStatus, RunHistoryError, SavedRun, SavedThread
 from app.database.tables import runs, threads
 from app.database.tables.runs import RunRow
 from app.database.tables.threads import ThreadRow
+from app.settings import RunSettings
 
 # Explains a run that was still in progress when the backend stopped
 BACKEND_STOPPED_ERROR_MESSAGE = "The backend stopped before the run ended."
@@ -44,8 +44,9 @@ def build_saved_thread(thread: ThreadRow, latest_run: RunRow | None) -> SavedThr
 class PostgresRunHistory:
 	"""Keep the run history in the threads and runs tables, one transaction per call."""
 
-	def __init__(self, database: Database) -> None:
+	def __init__(self, database: Database, run_settings: RunSettings) -> None:
 		self._database = database
+		self._run_settings = run_settings
 
 	# ------------------------------------------------------------------
 	# Runs in progress
@@ -106,7 +107,7 @@ class PostgresRunHistory:
 	) -> list[SavedThread]:
 		async with self._database.open_owner_transaction(owner_id) as database_connection:
 			listed_threads = await threads.list_threads(
-				database_connection, graph_name, MAX_LISTED_THREADS
+				database_connection, graph_name, self._run_settings.max_listed_threads
 			)
 			latest_runs = await runs.get_latest_runs(
 				database_connection, [thread.id for thread in listed_threads]
@@ -118,7 +119,9 @@ class PostgresRunHistory:
 		async with self._database.open_owner_transaction(owner_id) as database_connection:
 			if await threads.get_thread(database_connection, thread_id) is None:
 				return None
-			listed_runs = await runs.list_runs(database_connection, thread_id, MAX_LISTED_RUNS)
+			listed_runs = await runs.list_runs(
+				database_connection, thread_id, self._run_settings.max_listed_runs
+			)
 
 		return [build_saved_run(run) for run in listed_runs]
 

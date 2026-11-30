@@ -8,7 +8,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from app.config import FRONTEND_ORIGINS, LOCAL_USER_ID
 from app.database.checkpointer import open_checkpointer
 from app.database.database import Database, create_database
 from app.database.file_bucket import FileBucket, create_file_bucket
@@ -22,10 +21,11 @@ from app.server.file_routes import file_router
 from app.server.routes import router
 from app.server.runs.run_registry import RunRegistry
 from app.server.server_dependencies import ServerDependencies, ServerDependenciesOpener
-from app.server.sign_in.authenticator import Authenticator, LocalUserAuthenticator
+from app.server.sign_in.authenticator import LOCAL_USER_ID, Authenticator, LocalUserAuthenticator
 from app.server.sign_in.postgres_authenticator import PostgresAuthenticator
 from app.server.sign_in.sign_in_settings import SignInSettings, read_sign_in_settings
 from app.server.sign_in.token_verifier import SupabaseTokenVerifier
+from app.settings import DatabaseSettings, FileSettings, Settings, load_settings
 
 # Read API keys and the database address from `.env` before anything that needs them is created
 load_dotenv()
@@ -40,37 +40,44 @@ def create_authenticator(database: Database, sign_in_settings: SignInSettings) -
 
 @asynccontextmanager
 async def open_server_dependencies(
-	database_creator: Callable[[], Database] = create_database,
-	file_bucket_creator: Callable[[], FileBucket] = create_file_bucket,
-	file_embedder_creator: Callable[[], FileEmbedder | None] = create_file_embedder,
+	settings: Settings,
+	database_creator: Callable[[DatabaseSettings], Database] = create_database,
+	file_bucket_creator: Callable[[FileSettings], FileBucket] = create_file_bucket,
+	file_embedder_creator: Callable[[FileSettings], FileEmbedder | None] = create_file_embedder,
 	sign_in_settings_reader: Callable[[], SignInSettings] = read_sign_in_settings,
 	authenticator_creator: Callable[
 		[Database, SignInSettings], Authenticator
 	] = create_authenticator,
 	graph_definition_builder: Callable[
-		[str, BaseCheckpointSaver], GraphDefinition
+		[str, Settings, BaseCheckpointSaver], GraphDefinition
 	] = build_graph_definition,
 	graph_names: Sequence[str] = GRAPH_NAMES,
 ) -> AsyncGenerator[ServerDependencies]:
 	"""Open the database and the file bucket, and build on them what the server needs.
 
 	Args:
-		database_creator: Creates the database to open.
-		file_bucket_creator: Creates the file bucket that holds the bytes of files.
-		file_embedder_creator: Creates the embedder of saved files, or None to embed none.
+		settings: The settings every part of the server is created with.
+		database_creator: Creates the database to open, from the database settings.
+		file_bucket_creator: Creates the file bucket that holds the bytes of files, from the
+			file settings.
+		file_embedder_creator: Creates the embedder of saved files, or None to embed none,
+			from the file settings.
 		sign_in_settings_reader: Reads whether sign-in is required, and where users sign in.
 		authenticator_creator: Creates what names the user of each request, from the
 			database and the sign-in settings.
-		graph_definition_builder: Builds the graph definition with a given name, which keeps
-			its checkpoints in the given checkpointer.
-		graph_names: The graphs to build.
+		graph_definition_builder: Builds the graph definition with a given name from the
+			settings, which keeps its checkpoints in the given checkpointer.
+		graph_names: The graphs to build. The settings may override no other graph.
 
 	Yields:
 		The server dependencies, which stay usable until the database closes.
 	"""
-	database = database_creator()
-	file_bucket = file_bucket_creator()
-	file_embedder = file_embedder_creator()
+	# Refuse settings for a graph the server cannot run, before anything is opened
+	settings.check_graph_names(graph_names)
+
+	database = database_creator(settings.database)
+	file_bucket = file_bucket_creator(settings.files)
+	file_embedder = file_embedder_creator(settings.files)
 	sign_in_settings = sign_in_settings_reader()
 	await database.open()
 
@@ -82,17 +89,17 @@ async def open_server_dependencies(
 		authenticator = authenticator_creator(database, sign_in_settings)
 
 		# Fail the runs an earlier server left in progress, since no run outlives its server
-		run_history = PostgresRunHistory(database)
+		run_history = PostgresRunHistory(database, settings.runs)
 		await run_history.fail_runs_in_progress()
 
 		# Create the file bucket on its first use, so a new environment needs no manual setup
 		await file_bucket.create_bucket()
-		file_library = PostgresFileLibrary(database, file_bucket, file_embedder)
+		file_library = PostgresFileLibrary(database, file_bucket, file_embedder, settings.files)
 
 		# Build every graph before the first connection, so a missing API key stops the server here
 		checkpointer = await open_checkpointer(database)
 		graph_definitions = {
-			graph_name: graph_definition_builder(graph_name, checkpointer)
+			graph_name: graph_definition_builder(graph_name, settings, checkpointer)
 			for graph_name in graph_names
 		}
 
@@ -115,9 +122,10 @@ async def open_server_dependencies(
 # Open the server dependencies when the server starts, and release them when it stops
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
-	async with application.state.server_dependencies_opener() as server_dependencies:
+	settings: Settings = application.state.settings
+	async with application.state.server_dependencies_opener(settings) as server_dependencies:
 		run_registry = RunRegistry(
-			server_dependencies.run_history, server_dependencies.file_library
+			server_dependencies.run_history, server_dependencies.file_library, settings.runs
 		)
 		application.state.server_dependencies = server_dependencies
 		application.state.run_registry = run_registry
@@ -129,24 +137,28 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
 
 
 def create_app(
+	settings: Settings,
 	server_dependencies_opener: ServerDependenciesOpener = open_server_dependencies,
 ) -> FastAPI:
 	"""Create the application.
 
 	Args:
-		server_dependencies_opener: Opens what the server needs when it starts.
-			The default opens the Postgres database and the file bucket that `.env` names.
+		settings: The settings the server runs with, which the HTTP routes read too.
+		server_dependencies_opener: Opens what the server needs from the settings when it
+			starts. The default opens the Postgres database and the file bucket that `.env`
+			names.
 
 	Returns:
 		The application, which opens its server dependencies once its lifespan begins.
 	"""
 	application = FastAPI(title="SimpleAgents", lifespan=lifespan)
+	application.state.settings = settings
 	application.state.server_dependencies_opener = server_dependencies_opener
 
 	# Let the pages of the frontend call the HTTP routes from their own origin
 	application.add_middleware(
 		CORSMiddleware,
-		allow_origins=FRONTEND_ORIGINS,
+		allow_origins=settings.frontend.frontend_origins,
 		allow_methods=["*"],
 		allow_headers=["*"],
 	)
@@ -156,4 +168,5 @@ def create_app(
 	return application
 
 
-app = create_app()
+# Create the application uvicorn serves, refusing to start on a missing or mistyped setting
+app = create_app(load_settings())

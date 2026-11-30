@@ -8,7 +8,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from app.config import FILE_BUCKET_CONNECT_TIMEOUT_SECONDS, FILE_BUCKET_NAME
+from app.settings import FileSettings
 
 FILE_BUCKET_URL_NAME = "FILE_BUCKET_URL"
 FILE_BUCKET_REGION_NAME = "FILE_BUCKET_REGION"
@@ -64,7 +64,9 @@ class FileBucket:
 	bucket, so every request runs in a thread of its own.
 	"""
 
-	def __init__(self, settings: FileBucketSettings, bucket_name: str = FILE_BUCKET_NAME) -> None:
+	def __init__(
+		self, settings: FileBucketSettings, bucket_name: str, connect_timeout_seconds: float
+	) -> None:
 		self._bucket_name = bucket_name
 		self._s3_client = boto3.client(
 			"s3",
@@ -75,7 +77,7 @@ class FileBucket:
 			config=Config(
 				# Put the bucket name in the path, since Supabase serves no address per bucket
 				s3={"addressing_style": "path"},
-				connect_timeout=FILE_BUCKET_CONNECT_TIMEOUT_SECONDS,
+				connect_timeout=connect_timeout_seconds,
 			),
 		)
 
@@ -125,6 +127,10 @@ class FileBucket:
 		)
 
 
-# Create the file bucket at the address the environment names
-def create_file_bucket() -> FileBucket:
-	return FileBucket(read_file_bucket_settings())
+# Create the file bucket at the address the environment names, under the name the settings give
+def create_file_bucket(file_settings: FileSettings) -> FileBucket:
+	return FileBucket(
+		read_file_bucket_settings(),
+		file_settings.file_bucket_name,
+		file_settings.file_bucket_connect_timeout_seconds,
+	)

@@ -4,7 +4,9 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from app.settings import SearchWebSettings
 from app.tools.search_web import create_search_web_tool
+from tests.automated.default_settings import DEFAULT_SETTINGS
 
 SEARCH_HITS = [
 	{
@@ -39,5 +41,8 @@ class FakeTavilyClient:
 
 
 # Create a search_web tool that searches with a fake Tavily client
-def create_fake_search_web_tool(tavily_client: FakeTavilyClient | None = None) -> BaseTool:
-	return create_search_web_tool(tavily_client or FakeTavilyClient())
+def create_fake_search_web_tool(
+	tavily_client: FakeTavilyClient | None = None,
+	search_web_settings: SearchWebSettings = DEFAULT_SETTINGS.tools.search_web,
+) -> BaseTool:
+	return create_search_web_tool(search_web_settings, tavily_client or FakeTavilyClient())

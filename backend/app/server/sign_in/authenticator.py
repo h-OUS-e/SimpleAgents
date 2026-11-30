@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.config import LOCAL_USER_ID
+# Own every row with this user while the backend has no sign-in
+LOCAL_USER_ID = UUID("00000000-0000-7000-8000-000000000001")
 
 
 @dataclass(frozen=True)

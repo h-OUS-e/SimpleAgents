@@ -9,7 +9,7 @@ The goal is a baseline that any app built from this repo can extend by following
 - Postgres runs in every environment. Locally it runs through Docker and `supabase start`, which is the same Postgres, sign-in service and file buckets a hosted Supabase project has.
 - Only the backend reads and writes the database. It uses the psycopg 3 driver and SQL written by hand.
 - The backend depends on plain Postgres, an S3 bucket and a signed token. Supabase provides all three, but no backend code imports the Supabase library. The frontend uses the Supabase library for sign-in only.
-- A value that differs between machines, such as `DATABASE_URL`, comes from `.env`. Every other setting is a constant in `backend/app/config.py`.
+- A value that differs between machines, such as `DATABASE_URL`, comes from `.env`. Every other setting is in `backend/config.toml`.
 - The backend connects to Postgres directly, never through Supabase's pooler in transaction mode. That mode has no prepared statements, which LangGraph's checkpointer uses.
 
 ## Tables
@@ -54,7 +54,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - A thread belongs to one graph. A run of another graph on it is refused.
 - A thread cannot be deleted while one of its runs is in progress.
 - Run events stay in memory. The database keeps the run row with its status and graph output, so an old run can show its output but cannot replay its streaming.
-- The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `FRONTEND_ORIGINS` in `config.py` names the origins those routes accept.
+- The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `frontend_origins` in `config.toml` names the origins those routes accept.
 - Run ids and thread ids are UUIDs in every event model, so the backend refuses any other text when it validates a client event.
 - `read_owner_id` in `backend/app/server/routes.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
 
@@ -63,7 +63,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - A file is any stored bytes with a content type: an image, an SVG, a video, a PDF. Text that an app reads or edits, such as a code snippet, lives in a column of a typed table.
 - The bytes live in an S3 bucket and each file has a row in `files`. One S3 implementation of file storage serves both the local bucket of `supabase start` and a hosted one. Tests use an in-memory fake.
 - Graph state, events and tables carry file ids, never bytes, paths or links. The frontend exchanges a file id for a signed link through a backend route that checks the owner. A signed link is a web address for one file that expires after a few minutes, and an `<img>` tag can load it without a sign-in token.
-- The frontend uploads through a backend route, with a maximum size in `config.py`. It generates the file id, shows the image at once from the browser's own copy, and uploads in the background.
+- The frontend uploads through a backend route, with a maximum size in `config.toml`. It generates the file id, shows the image at once from the browser's own copy, and uploads in the background.
 - Three rules keep a saved record from naming a file that never arrived. Every column that holds a file id points at an existing `files` row. The backend checks the file ids in graph input before a run starts. The frontend does not send a message or start a run until its uploads have finished.
 - Two interfaces reach files. `FileLibrary` in `backend/app/database/file_library.py` is what the server uses: it saves under an id the frontend chose, lists, links and deletes, and takes the owner with every call. `FileStorage` in `backend/app/ports/` is the port a graph receives: it only saves and reads. `RunFileStorage` gives a run that port by calling the file library as the owner of the run, so `FakeFileLibrary` is the only fake either side needs.
 - `PostgresFileLibrary` puts the bytes in the bucket before it creates the row, and deletes the row before the bytes. A failure in between leaves bytes nobody refers to, never a row without bytes.

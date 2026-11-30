@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import ToolMessage
 
+from app.settings import SearchWebSettings
 from app.tools.search_web import (
 	SEARCH_WEB_CAPTIONS,
 	SEARCH_WEB_TOOL_NAME,
@@ -11,6 +12,7 @@ from app.tools.search_web import (
 	create_search_web_tool,
 )
 from app.tools.tool_call_caption import TOOL_CALL_CAPTION_ARGUMENT, read_tool_call_captions
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_tavily_client import (
 	SEARCH_HITS,
 	FakeTavilyClient,
@@ -23,8 +25,12 @@ from tests.automated.fake_tavily_client import (
 
 
 # Call the tool the way an agent does, so it answers with a tool message
-async def call_search_web(tavily_client: FakeTavilyClient, **tool_input: Any) -> ToolMessage:
-	search_web_tool = create_fake_search_web_tool(tavily_client)
+async def call_search_web(
+	tavily_client: FakeTavilyClient,
+	search_web_settings: SearchWebSettings = DEFAULT_SETTINGS.tools.search_web,
+	**tool_input: Any,
+) -> ToolMessage:
+	search_web_tool = create_fake_search_web_tool(tavily_client, search_web_settings)
 	return await search_web_tool.ainvoke(
 		{"type": "tool_call", "id": "call-1", "name": SEARCH_WEB_TOOL_NAME, "args": tool_input}
 	)
@@ -52,22 +58,27 @@ async def test_returns_the_hits_as_text_and_as_a_tool_artifact():
 	}
 
 
-async def test_searches_with_the_settings_in_config(monkeypatch: pytest.MonkeyPatch):
-	monkeypatch.setattr("app.tools.search_web.SEARCH_WEB_MAX_HITS", 2)
-	monkeypatch.setattr("app.tools.search_web.SEARCH_WEB_DEPTH", "basic")
+async def test_searches_with_the_search_web_settings():
+	search_web_settings = DEFAULT_SETTINGS.tools.search_web.model_copy(
+		update={"search_web_max_hits": 2, "search_web_depth": "basic"}
+	)
 	tavily_client = FakeTavilyClient()
 
-	await call_search_web(tavily_client, query="rain records")
+	await call_search_web(tavily_client, search_web_settings, query="rain records")
 
 	assert tavily_client.searches == [
 		{"query": "rain records", "max_results": 2, "search_depth": "basic"}
 	]
 
 
-async def test_trims_each_extract_to_the_character_limit(monkeypatch: pytest.MonkeyPatch):
-	monkeypatch.setattr("app.tools.search_web.SEARCH_WEB_MAX_EXTRACT_CHARACTERS", 11)
+async def test_trims_each_extract_to_the_character_limit():
+	search_web_settings = DEFAULT_SETTINGS.tools.search_web.model_copy(
+		update={"search_web_max_extract_characters": 11}
+	)
 
-	tool_message = await call_search_web(FakeTavilyClient(SEARCH_HITS[:1]), query="rain")
+	tool_message = await call_search_web(
+		FakeTavilyClient(SEARCH_HITS[:1]), search_web_settings, query="rain"
+	)
 
 	assert tool_message.content == "Rainfall records\nhttps://example.com/rainfall\nThe wettest"
 
@@ -102,4 +113,4 @@ def test_refuses_to_be_created_without_the_api_key(monkeypatch: pytest.MonkeyPat
 	monkeypatch.delenv(TAVILY_API_KEY_NAME, raising=False)
 
 	with pytest.raises(MissingApiKeyError, match=TAVILY_API_KEY_NAME):
-		create_search_web_tool()
+		create_search_web_tool(DEFAULT_SETTINGS.tools.search_web)

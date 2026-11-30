@@ -4,19 +4,22 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
-from app.config import FINISHED_RUN_RETENTION_SECONDS, MAX_RUNS_IN_PROGRESS
 from app.database.file_library import FileLibrary
 from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
 from app.server.runs.run import Run
+from app.settings import RunSettings
 
 
 class RunRegistry:
 	"""Hold every run that is in progress or was finished recently."""
 
-	def __init__(self, run_history: RunHistory, file_library: FileLibrary) -> None:
+	def __init__(
+		self, run_history: RunHistory, file_library: FileLibrary, run_settings: RunSettings
+	) -> None:
 		self._run_history = run_history
 		self._file_library = file_library
+		self._run_settings = run_settings
 		self._runs: dict[UUID, Run] = {}
 
 	# Return the run with this id, or None when it never existed or was dropped
@@ -37,9 +40,10 @@ class RunRegistry:
 			raise ValueError(f"run_id '{run_id}' is already in use")
 
 		# Refuse a run that would exceed the number of runs allowed in progress
+		max_runs_in_progress = self._run_settings.max_runs_in_progress
 		in_progress_run_count = sum(not run.is_finished for run in self._runs.values())
-		if in_progress_run_count >= MAX_RUNS_IN_PROGRESS:
-			raise ValueError(f"the server already has {MAX_RUNS_IN_PROGRESS} runs in progress")
+		if in_progress_run_count >= max_runs_in_progress:
+			raise ValueError(f"the server already has {max_runs_in_progress} runs in progress")
 
 		# Start the run and schedule it to be dropped once it has finished
 		run = Run(
@@ -67,5 +71,5 @@ class RunRegistry:
 	# Schedule the kept run events of a finished run to be dropped
 	def _drop_run_later(self, run_id: UUID) -> None:
 		asyncio.get_running_loop().call_later(
-			FINISHED_RUN_RETENTION_SECONDS, self._runs.pop, run_id, None
+			self._run_settings.finished_run_retention_seconds, self._runs.pop, run_id, None
 		)

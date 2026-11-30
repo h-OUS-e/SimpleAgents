@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.server.server_dependencies import ServerDependencies
+from app.settings import AgentSettingsOverride, GraphSettings, Settings
 from app.tools.search_web import SEARCH_WEB_CAPTIONS, SEARCH_WEB_TOOL_NAME, MissingApiKeyError
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,
@@ -29,6 +30,7 @@ from tests.automated.article_client import (
 	create_writer_model,
 	receive_run_events,
 )
+from tests.automated.default_settings import DEFAULT_SETTINGS, replace_section_settings
 from tests.automated.fake_authenticator import FakeAuthenticator, authenticate_connection
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_tavily_client import SEARCH_HITS, FakeTavilyClient
@@ -302,10 +304,11 @@ def test_a_failed_tool_call_reports_a_tool_error_and_the_run_continues(
 	assert server_events[-1]["data"]["graph_output"]["outline"] == ARTICLE_OUTLINE
 
 
-def test_tool_calls_beyond_the_limit_are_not_executed(
-	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
-):
-	monkeypatch.setattr("app.middleware.tool_calls.AGENT_MAX_TOOL_CALLS", {"article.planner": 2})
+def test_tool_calls_beyond_the_limit_are_not_executed(writer_model: FakeChatModel):
+	planner_settings_override = AgentSettingsOverride(max_tool_calls=2)
+	settings = DEFAULT_SETTINGS.model_copy(
+		update={"graphs": {"article": GraphSettings(agents={"planner": planner_settings_override})}}
+	)
 	planner_model = create_planner_model(
 		tool_calls_per_model_call=[
 			[search_web_call("first")],
@@ -315,7 +318,7 @@ def test_tool_calls_beyond_the_limit_are_not_executed(
 	)
 	tavily_client = FakeTavilyClient()
 
-	with create_client(planner_model, writer_model, tavily_client) as client:
+	with create_client(planner_model, writer_model, tavily_client, settings=settings) as client:
 		with client.websocket_connect("/connection") as websocket:
 			create_run(websocket)
 			server_events = receive_run_events(websocket)
@@ -399,22 +402,22 @@ def test_a_new_connection_replays_the_events_it_missed(writer_model: FakeChatMod
 
 def test_the_server_refuses_to_start_when_a_graph_cannot_be_built():
 	@asynccontextmanager
-	async def open_server_dependencies() -> AsyncGenerator[ServerDependencies]:
+	async def open_server_dependencies(settings: Settings) -> AsyncGenerator[ServerDependencies]:
 		raise MissingApiKeyError("TAVILY_API_KEY is not set")
 		yield
 
 	with pytest.raises(MissingApiKeyError, match="TAVILY_API_KEY"):
-		with TestClient(create_app(open_server_dependencies)):
+		with TestClient(create_app(DEFAULT_SETTINGS, open_server_dependencies)):
 			pass
 
 
 def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
-	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
+	writer_model: FakeChatModel,
 ):
-	monkeypatch.setattr("app.server.runs.run_registry.MAX_RUNS_IN_PROGRESS", 1)
+	settings = replace_section_settings("runs", max_runs_in_progress=1)
 	planner_model = create_planner_model(piece_delay_seconds=0.02)
 
-	with create_client(planner_model, writer_model) as client:
+	with create_client(planner_model, writer_model, settings=settings) as client:
 		with client.websocket_connect("/connection") as websocket:
 			create_run(websocket, run_id=RUN_ID)
 			create_run(websocket, run_id=SECOND_RUN_ID)
@@ -432,14 +435,11 @@ def test_a_run_beyond_the_runs_allowed_in_progress_gets_a_connection_error(
 	assert third_run_events[-1]["data"]["run_status"] == "completed"
 
 
-def test_an_open_connection_does_not_keep_a_dropped_run(
-	writer_model: FakeChatModel, monkeypatch: pytest.MonkeyPatch
-):
-	monkeypatch.setattr("app.server.runs.run_registry.FINISHED_RUN_RETENTION_SECONDS", 0)
-
+def test_an_open_connection_does_not_keep_a_dropped_run(writer_model: FakeChatModel):
+	settings = replace_section_settings("runs", finished_run_retention_seconds=0)
 	planner_model = create_planner_model(piece_delay_seconds=0.02)
 
-	with create_client(planner_model, writer_model) as client:
+	with create_client(planner_model, writer_model, settings=settings) as client:
 		with client.websocket_connect("/connection") as websocket:
 			create_run(websocket)
 

@@ -10,6 +10,7 @@ from app.server.connection import Connection
 from app.server.server_dependencies import ServerDependencies
 from app.server.sign_in.authenticator import AuthenticationError
 from app.server.sign_in.sign_in_settings import SignInSettings
+from app.settings import Settings
 
 router = APIRouter()
 
@@ -17,6 +18,11 @@ router = APIRouter()
 # Return the server dependencies that were opened when the server started
 def read_server_dependencies(request: Request) -> ServerDependencies:
 	return request.app.state.server_dependencies
+
+
+# Return the settings the server was created with
+def read_settings(request: Request) -> Settings:
+	return request.app.state.settings
 
 
 # Return the access token a request carries in its Authorization header, or None
@@ -41,6 +47,7 @@ async def read_owner_id(request: Request) -> UUID:
 
 OwnerId = Annotated[UUID, Depends(read_owner_id)]
 OpenServerDependencies = Annotated[ServerDependencies, Depends(read_server_dependencies)]
+LoadedSettings = Annotated[Settings, Depends(read_settings)]
 
 
 # ------------------------------------------------------------------

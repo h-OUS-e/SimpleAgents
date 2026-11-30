@@ -6,7 +6,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, tool
 from tavily import AsyncTavilyClient
 
-from app.config import SEARCH_WEB_DEPTH, SEARCH_WEB_MAX_EXTRACT_CHARACTERS, SEARCH_WEB_MAX_HITS
+from app.settings import SearchWebSettings
 from app.tools.tool_call_caption import ToolCallCaption, set_tool_call_captions
 
 SEARCH_WEB_TOOL_NAME = "search_web"
@@ -36,15 +36,19 @@ def create_tavily_client() -> AsyncTavilyClient:
 
 
 # Describe one hit as the title, URL, and trimmed extract the agent reads
-def build_hit_text(hit: dict[str, Any]) -> str:
-	extract = str(hit.get("content", ""))[:SEARCH_WEB_MAX_EXTRACT_CHARACTERS].strip()
+def build_hit_text(hit: dict[str, Any], max_extract_characters: int) -> str:
+	extract = str(hit.get("content", ""))[:max_extract_characters].strip()
 	return f"{hit['title']}\n{hit['url']}\n{extract}"
 
 
-def create_search_web_tool(tavily_client: AsyncTavilyClient | None = None) -> BaseTool:
+def create_search_web_tool(
+	search_web_settings: SearchWebSettings, tavily_client: AsyncTavilyClient | None = None
+) -> BaseTool:
 	"""Create the search_web tool.
 
 	Args:
+		search_web_settings: How many hits to return, how deep to search, and how long
+			an extract may be.
 		tavily_client: The client that searches. Created from the API key when omitted.
 
 	Returns:
@@ -68,12 +72,17 @@ def create_search_web_tool(tavily_client: AsyncTavilyClient | None = None) -> Ba
 		"""
 		# Ask Tavily for the hits
 		search_response = await tavily_client.search(
-			query, max_results=SEARCH_WEB_MAX_HITS, search_depth=SEARCH_WEB_DEPTH
+			query,
+			max_results=search_web_settings.search_web_max_hits,
+			search_depth=search_web_settings.search_web_depth,
 		)
 		hits = search_response["results"]
 
 		# Return the hits as text for the agent and as a tool artifact for the frontend
-		hit_texts = [build_hit_text(hit) for hit in hits]
+		hit_texts = [
+			build_hit_text(hit, search_web_settings.search_web_max_extract_characters)
+			for hit in hits
+		]
 		tool_artifact = {"hits": [{"title": hit["title"], "url": hit["url"]} for hit in hits]}
 		return "\n\n".join(hit_texts) or "No hits.", tool_artifact
 

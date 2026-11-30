@@ -4,13 +4,6 @@ import asyncio
 import logging
 from uuid import UUID
 
-from app.config import (
-	EMBEDDED_FILE_CONTENT_TYPES,
-	FILE_LINK_SECONDS,
-	MAX_FILES_EMBEDDED_PER_PASS,
-	MAX_LISTED_FILES,
-	MAX_SIMILAR_FILES,
-)
 from app.database.database import Database
 from app.database.file_bucket import FileBucket
 from app.database.file_embedder import FileEmbedder
@@ -19,6 +12,7 @@ from app.database.tables import file_embeddings, files
 from app.database.tables.files import FileRow
 from app.database.tables.table_row import create_row_id
 from app.ports.file_storage import FileContent
+from app.settings import FileSettings
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +44,16 @@ class PostgresFileLibrary:
 	"""
 
 	def __init__(
-		self, database: Database, file_bucket: FileBucket, file_embedder: FileEmbedder | None
+		self,
+		database: Database,
+		file_bucket: FileBucket,
+		file_embedder: FileEmbedder | None,
+		file_settings: FileSettings,
 	) -> None:
 		self._database = database
 		self._file_bucket = file_bucket
 		self._file_embedder = file_embedder
+		self._file_settings = file_settings
 
 		# Hold every embedding in progress, so none is dropped before it has finished
 		self._embedding_tasks: set[asyncio.Task[None]] = set()
@@ -116,12 +115,14 @@ class PostgresFileLibrary:
 		if await self._get_file(owner_id, file_id) is None:
 			return None
 		return self._file_bucket.create_file_link(
-			build_file_key(owner_id, file_id), FILE_LINK_SECONDS
+			build_file_key(owner_id, file_id), self._file_settings.file_link_seconds
 		)
 
 	async def list_files(self, owner_id: UUID) -> list[SavedFile]:
 		async with self._database.open_owner_transaction(owner_id) as database_connection:
-			listed_files = await files.list_files(database_connection, MAX_LISTED_FILES)
+			listed_files = await files.list_files(
+				database_connection, self._file_settings.max_listed_files
+			)
 		return [build_saved_file(file) for file in listed_files]
 
 	async def delete_file(self, owner_id: UUID, file_id: UUID) -> bool:
@@ -147,7 +148,7 @@ class PostgresFileLibrary:
 				raise FileLibraryError(f"file '{file_id}' has no embedding to compare with")
 
 			similar_files = await file_embeddings.search_similar_files(
-				database_connection, file_id, MAX_SIMILAR_FILES
+				database_connection, file_id, self._file_settings.max_similar_files
 			)
 
 		return [
@@ -172,7 +173,7 @@ class PostgresFileLibrary:
 
 		Returns:
 			How many files were embedded in this pass, which covers at most
-			`MAX_FILES_EMBEDDED_PER_PASS` files.
+			`max_files_embedded_per_pass` files.
 		"""
 		if self._file_embedder is None:
 			return 0
@@ -186,9 +187,9 @@ class PostgresFileLibrary:
 		async with open_transaction as database_connection:
 			missing_files = await file_embeddings.list_files_without_embedding(
 				database_connection,
-				EMBEDDED_FILE_CONTENT_TYPES,
+				self._file_settings.embedded_file_content_types,
 				self._file_embedder.embedding_model,
-				MAX_FILES_EMBEDDED_PER_PASS,
+				self._file_settings.max_files_embedded_per_pass,
 			)
 
 		# Embed one file at a time, and count the ones whose embedding was saved
@@ -202,11 +203,14 @@ class PostgresFileLibrary:
 				embedded_file_count += 1
 		return embedded_file_count
 
-	# Embed a saved file in the background when its content type is one config.py embeds
+	# Embed a saved file in the background when its content type is one the settings embed
 	def _start_embedding(
 		self, owner_id: UUID, file_id: UUID, file_bytes: bytes, content_type: str
 	) -> None:
-		if self._file_embedder is None or content_type not in EMBEDDED_FILE_CONTENT_TYPES:
+		if (
+			self._file_embedder is None
+			or content_type not in self._file_settings.embedded_file_content_types
+		):
 			return
 
 		embedding_task = asyncio.create_task(

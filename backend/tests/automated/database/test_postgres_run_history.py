@@ -8,6 +8,7 @@ from app.database.database import Database
 from app.database.postgres_run_history import BACKEND_STOPPED_ERROR_MESSAGE, PostgresRunHistory
 from app.database.run_history import RunHistoryError
 from app.database.tables.table_row import create_row_id
+from tests.automated.default_settings import DEFAULT_SETTINGS
 
 GRAPH_NAME = "article"
 GRAPH_INPUT = {"topic": "rain"}
@@ -16,7 +17,7 @@ GRAPH_OUTPUT = {"article_text": "# Rain"}
 
 @pytest.fixture
 def run_history(database: Database) -> PostgresRunHistory:
-	return PostgresRunHistory(database)
+	return PostgresRunHistory(database, DEFAULT_SETTINGS.runs)
 
 
 # Save the start of a run on a thread and return the id of the run

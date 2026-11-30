@@ -18,6 +18,7 @@ from app.graphs.graph_definition import GraphDefinition
 from app.main import create_app, open_server_dependencies
 from app.server.sign_in.authenticator import LocalUserAuthenticator
 from app.server.sign_in.sign_in_settings import SignInSettings
+from app.settings import Settings
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,
 	build_fake_article_graph_definition,
@@ -27,6 +28,7 @@ from tests.automated.article_client import (
 	receive_run_events,
 )
 from tests.automated.database.conftest import LOCAL_DATABASE_URL, create_test_file_bucket
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_file_embedder import FakeFileEmbedder
 
 # ------------------------------------------------------------------
@@ -41,24 +43,29 @@ def running_file_bucket(file_bucket: FileBucket) -> None:
 
 
 # Build the article graph on fake models, whichever graph name the server asks for
-def build_graph_definition(graph_name: str, checkpointer: BaseCheckpointSaver) -> GraphDefinition:
+def build_graph_definition(
+	graph_name: str, settings: Settings, checkpointer: BaseCheckpointSaver
+) -> GraphDefinition:
 	return build_fake_article_graph_definition(
-		create_planner_model(), create_writer_model(), checkpointer
+		create_planner_model(), create_writer_model(), checkpointer, settings=settings
 	)
 
 
 # Create a client of a server on the local Postgres, where every request acts for the given owner
 def create_postgres_client(owner_id: UUID) -> TestClient:
 	application = create_app(
+		DEFAULT_SETTINGS,
 		partial(
 			open_server_dependencies,
-			database_creator=lambda: Database(LOCAL_DATABASE_URL),
-			file_bucket_creator=create_test_file_bucket,
-			file_embedder_creator=FakeFileEmbedder,
+			database_creator=lambda database_settings: Database(
+				LOCAL_DATABASE_URL, database_settings
+			),
+			file_bucket_creator=lambda file_settings: create_test_file_bucket(),
+			file_embedder_creator=lambda file_settings: FakeFileEmbedder(),
 			sign_in_settings_reader=lambda: SignInSettings(is_sign_in_required=False),
 			authenticator_creator=lambda database, settings: LocalUserAuthenticator(owner_id),
 			graph_definition_builder=build_graph_definition,
-		)
+		),
 	)
 
 	# Run the server on a selector event loop, which psycopg requires on Windows
@@ -100,7 +107,7 @@ async def test_a_thread_and_its_runs_outlive_the_server(
 async def test_a_run_left_in_progress_is_failed_when_the_server_starts(
 	database: Database, owner_id: UUID, thread_id: UUID
 ) -> None:
-	await PostgresRunHistory(database).save_run_start(
+	await PostgresRunHistory(database, DEFAULT_SETTINGS.runs).save_run_start(
 		owner_id, create_row_id(), thread_id, "article", {"topic": "rain"}
 	)
 

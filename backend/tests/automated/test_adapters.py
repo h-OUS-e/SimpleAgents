@@ -29,6 +29,7 @@ from app.streaming.task_transformer import TaskPayload
 from app.streaming.tool_call_identity import ToolCallIdentity
 from app.streaming.tool_transformer import ToolCallPayload
 from app.tools.tool_call_caption import ToolCallCaption
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_tavily_client import create_fake_search_web_tool
 
@@ -231,7 +232,11 @@ def create_run_create_event(graph_input: dict[str, Any]) -> RunCreateEvent:
 
 def test_run_create_becomes_graph_input():
 	graph_definition = build_article_graph_definition(
-		FakeChatModel(), FakeChatModel(), InMemorySaver(), create_fake_search_web_tool()
+		DEFAULT_SETTINGS,
+		InMemorySaver(),
+		FakeChatModel(),
+		FakeChatModel(),
+		create_fake_search_web_tool(),
 	)
 
 	graph_input = build_graph_input(create_run_create_event({"topic": "rain"}), graph_definition)
@@ -242,7 +247,11 @@ def test_run_create_becomes_graph_input():
 @pytest.mark.parametrize("graph_input", [{}, {"topic": ""}, {"topic": 3}])
 def test_invalid_graph_input_raises_a_client_event_error(graph_input: dict[str, Any]):
 	graph_definition = build_article_graph_definition(
-		FakeChatModel(), FakeChatModel(), InMemorySaver(), create_fake_search_web_tool()
+		DEFAULT_SETTINGS,
+		InMemorySaver(),
+		FakeChatModel(),
+		FakeChatModel(),
+		create_fake_search_web_tool(),
 	)
 
 	with pytest.raises(ClientEventError):

@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from app.config import EMBEDDED_FILE_CONTENT_TYPES, MAX_SIMILAR_FILES
 from app.database.file_embedder import FileEmbedder
 from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
 from app.ports.file_storage import FileContent
+from app.settings import FileSettings
+from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_file_embedder import FakeFileEmbedder
 
 # Starts every file link the fake creates, so a test can tell a link from any other text
@@ -40,9 +41,14 @@ class FakeFileLibrary:
 	never waits for one.
 	"""
 
-	def __init__(self, file_embedder: FileEmbedder | None = None) -> None:
+	def __init__(
+		self,
+		file_embedder: FileEmbedder | None = None,
+		file_settings: FileSettings = DEFAULT_SETTINGS.files,
+	) -> None:
 		self._files: dict[UUID, _FakeFile] = {}
 		self._file_embedder = file_embedder or FakeFileEmbedder()
+		self._file_settings = file_settings
 
 	async def save_file(
 		self,
@@ -71,7 +77,7 @@ class FakeFileLibrary:
 			updated_at=now,
 		)
 		embedding = None
-		if content_type in EMBEDDED_FILE_CONTENT_TYPES:
+		if content_type in self._file_settings.embedded_file_content_types:
 			embedding = await self._file_embedder.embed_file(file_bytes, content_type)
 
 		self._files[file_id] = _FakeFile(owner_id, saved_file, file_bytes, embedding)
@@ -118,7 +124,7 @@ class FakeFileLibrary:
 			and other_file is not file
 		]
 		similar_files.sort(key=lambda similar_file: similar_file.similarity, reverse=True)
-		return similar_files[:MAX_SIMILAR_FILES]
+		return similar_files[: self._file_settings.max_similar_files]
 
 	# Return a file of this owner, or None when the owner has no such file
 	def _get_file(self, owner_id: UUID, file_id: UUID) -> _FakeFile | None:

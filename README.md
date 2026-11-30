@@ -30,7 +30,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Models are chosen in `backend/app/config.py`.
+Open http://localhost:5173. Models are chosen in `backend/config.toml`.
 
 ## Run on a ChatGPT login
 
@@ -41,7 +41,7 @@ cd backend
 uv run python -m scripts.login_chatgpt
 ```
 
-Then name the model in `backend/app/config.py`, for example `openai_codex:gpt-6.2-sol`. Each agent is configured separately, so some can run on the login while others keep an API key model.
+Then name the model in `backend/config.toml`, for example `openai_codex:gpt-6.2-sol`. Each agent is configured separately, so some can run on the login while others keep an API key model.
 
 The login goes through `_ChatOpenAICodex`, a private class of `langchain-openai` that is experimental and unofficial. It can change in any release, and it is meant for your own account only. Claude models have no such class and always need the API key.
 
@@ -53,7 +53,7 @@ uv run pytest
 uv run lint-imports
 ```
 
-`lint-imports` checks the import contracts in `backend/pyproject.toml`: no graph, tool, middleware, port, streaming or utility module imports `app.server` or `app.database`, and `app.database` does not import `app.server`.
+`lint-imports` checks the import contracts in `backend/pyproject.toml`: no graph, tool, middleware, port, streaming, utility or settings module imports `app.server` or `app.database`, and `app.database` does not import `app.server`.
 
 The tests run whole graphs through a real WebSocket connection against a fake chat model and a fake Tavily client, so they call no model and never search the web.
 
@@ -67,6 +67,14 @@ uv run python -m scripts.run_node article planner
 ```
 
 This runs the node without the rest of its graph. It prints each run event as it arrives, as the JSON text the frontend would receive, and then the graph state after the node. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model and its real tools, so it needs their API keys or the ChatGPT login of that model, and it spends tokens and search credits.
+
+## Change a setting
+
+Every setting that is the same on every machine is in `backend/config.toml`, and `backend/.env` keeps the API keys and addresses. Each graph has a table, `[graphs.<graph_name>]`, where an agent can override `default_model` and `default_max_tool_calls`.
+
+The server loads the file once when it starts, and refuses to start on a setting that is missing, unknown or of the wrong type, naming it. `scripts.run_node` and `scripts.embed_files` load the same file, or the one `--settings-path` names.
+
+A graph never opens the file. Its `build_<graph_name>_graph_definition` receives the settings, and passes each tool and middleware the values it needs.
 
 ## Turn on sign-in
 
@@ -109,6 +117,8 @@ A run belongs to the server, not to the connection. If the connection drops, the
 |---|---|
 | `backend/app/streaming/field_parser.py` | The single-pass parser that turns streamed JSON into field events |
 | `backend/app/streaming/` | The three transformers that read LangGraph's stream |
+| `backend/config.toml` | Every setting that is the same on every machine, with a table per graph |
+| `backend/app/settings.py` | The settings model, and the function that loads and checks a settings file |
 | `backend/app/server/` | Everything no graph may import: the connection endpoint and the HTTP routes for saved threads, runs and files |
 | `backend/app/server/events.py` | Every client event and server event, with the rules for adding one |
 | `backend/app/server/runs/` | The run, which executes a graph once, and the run registry, which holds the runs in progress |
@@ -149,7 +159,7 @@ tool-finish  or  tool-error
 ## Add a graph
 
 1. Create `backend/app/graphs/<graph_name>/` with `graph.py`, `state.py`, `nodes.py`, and one folder per agent under `agents/`.
-2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take a `checkpointer` argument and pass it to `compile`, since the server hands every graph the Postgres checkpointer.
+2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take the settings and a `checkpointer`, read the model and the tool call limit of each agent with `settings.read_agent_settings`, and pass the checkpointer to `compile`, since the server hands every graph the Postgres checkpointer.
 3. Add the graph to `backend/app/graphs/registry.py`.
 4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
 
@@ -162,11 +172,11 @@ A saved run can only show what `build_graph_output` reported, so put in the grap
 ## Add a tool
 
 1. Create `backend/app/tools/<tool_name>.py` when any graph can use the tool, or `backend/app/graphs/<graph_name>/tools/<tool_name>.py` when only one graph does.
-2. Write a `create_<tool_name>_tool` function that takes whatever the tool reaches outside the server, such as an API client, so a test can pass a fake.
+2. Write a `create_<tool_name>_tool` function that takes its settings and whatever the tool reaches outside the server, such as an API client, so a test can pass a fake. Settings of the tool go in a `[tools.<tool_name>]` table of `backend/config.toml` and a section model in `backend/app/settings.py`, as `SearchWebSettings` shows.
 3. Return a tool artifact with `response_format="content_and_artifact"` when the frontend should show what the tool found. The tool artifact must be a dict that can be sent as JSON.
 4. Call `set_tool_call_captions` with the captions a tool call picks from. Add a `tool_call_caption: ToolCallCaption | None = None` argument when the model may write a caption of its own, which costs a few output tokens on every call.
 5. Give the tool to its agent together with `tool_error_middleware` and `create_tool_call_limit_middlewares`, and pass every tool of the graph to `create_stream_transformers`.
-6. Set how often the agent may call each of its tools in `AGENT_MAX_TOOL_CALLS` in `backend/app/config.py`.
+6. Set how often the agent may call each of its tools with `max_tool_calls` in its table of `backend/config.toml`, or let it take `default_max_tool_calls`.
 
 `backend/app/tools/search_web.py` and the planner agent show all six steps. On the frontend, the tool calls of a task are in `task.tool_calls`. `RunActivity` lists them with their captions, and its `tool_artifact` snippet shows what a finished tool call returned.
 
@@ -223,7 +233,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 - No graph takes a file id in its graph input yet, so nothing checks such ids before a run starts.
 - Checkpoints are deleted only with their thread. LangGraph adds several for every run, and nothing trims them.
 - On Windows, start uvicorn with `--reload` or with `--loop asyncio:SelectorEventLoop`. Without either, uvicorn picks an event loop on which psycopg cannot open a database connection, and the server stops with an error that says so.
-- With `SIGN_IN=off`, one fixed local user, `LOCAL_USER_ID` in `backend/app/config.py`, owns every row, and anyone who can reach the backend acts as that user.
+- With `SIGN_IN=off`, one fixed local user, `LOCAL_USER_ID` in `backend/app/server/sign_in/authenticator.py`, owns every row, and anyone who can reach the backend acts as that user.
 - An access token works until it expires, about an hour after it was issued, even when the person has signed out in the meantime. The backend checks the token's signature and expiry and does not ask Supabase whether the session still exists.
 - The local Supabase stack limits how many sign-in emails it sends per hour (`auth.rate_limit.email_sent` in the Supabase config), so signing in many times in a row stops working for a while.
 - A user is never deleted. Deleting one would have to remove their rows, the bytes of their files in the bucket, and their checkpoints.

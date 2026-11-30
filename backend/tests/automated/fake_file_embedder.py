@@ -1,6 +1,6 @@
 """Provide a file embedder that returns scripted embeddings, so tests call no embedding model."""
 
-from app.config import FILE_EMBEDDING_SIZE
+from app.database.tables.file_embeddings import FILE_EMBEDDING_SIZE
 
 FAKE_EMBEDDING_MODEL = "fake-embedding-model"
 

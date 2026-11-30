@@ -11,6 +11,7 @@ from app.database.run_history import RunHistory
 from app.graphs.graph_definition import GraphDefinition
 from app.server.sign_in.authenticator import Authenticator
 from app.server.sign_in.sign_in_settings import SignInSettings
+from app.settings import Settings
 
 
 @dataclass(frozen=True)
@@ -27,5 +28,5 @@ class ServerDependencies:
 	sign_in_settings: SignInSettings
 
 
-# Opens the server dependencies when the server starts and releases them when it stops
-ServerDependenciesOpener = Callable[[], AbstractAsyncContextManager[ServerDependencies]]
+# Opens the server dependencies from the settings on start and releases them when the server stops
+ServerDependenciesOpener = Callable[[Settings], AbstractAsyncContextManager[ServerDependencies]]

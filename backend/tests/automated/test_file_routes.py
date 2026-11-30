@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.config import FILE_LINK_SECONDS
 from app.server.routes import read_owner_id
+from tests.automated.default_settings import DEFAULT_SETTINGS, replace_section_settings
 from tests.automated.fake_file_embedder import FakeFileEmbedder, build_embedding
 from tests.automated.fake_file_library import FAKE_FILE_LINK_PREFIX, FakeFileLibrary
 from tests.automated.server_client import create_server_client
@@ -74,8 +74,9 @@ def test_a_repeated_upload_returns_the_file_saved_the_first_time(client: TestCli
 	assert len(files) == 1
 
 
-def test_refuses_a_file_larger_than_the_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-	monkeypatch.setattr("app.server.file_routes.MAX_UPLOADED_FILE_BYTES", 2 * 1024 * 1024)
+def test_refuses_a_file_larger_than_the_limit():
+	settings = replace_section_settings("files", max_uploaded_file_bytes=2 * 1024 * 1024)
+	client = create_server_client([], InMemorySaver(), settings=settings)
 
 	with client:
 		upload_response = upload_file(client, file_bytes=b"x" * (2 * 1024 * 1024 + 1))
@@ -121,7 +122,7 @@ def test_exchanges_a_file_id_for_a_file_link(client: TestClient):
 
 	assert file_link["file_id"] == FILE_ID
 	assert file_link["file_link"].startswith(FAKE_FILE_LINK_PREFIX)
-	assert file_link["link_seconds"] == FILE_LINK_SECONDS
+	assert file_link["link_seconds"] == DEFAULT_SETTINGS.files.file_link_seconds
 
 
 def test_deletes_a_file(client: TestClient):
