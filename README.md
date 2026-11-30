@@ -130,7 +130,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `frontend/src/lib/tools/` | What each tool returns for the frontend |
 | `frontend/src/routes/` | The article page and the image page |
 
-`CONTEXT.md` defines the vocabulary. `docs/adr/` records why the transport is WebSocket, why the field parser is our own, and why tool input streams as field events.
+`CONTEXT.md` defines the vocabulary. `docs/adr/` records why the transport is WebSocket, why the field parser is our own, why tool input streams as field events, why the backend talks to plain Postgres with Supabase behind it, why SQL is written by hand, and why Postgres decides which rows a user sees. `docs/storage-design.md` holds the whole design of the stored data.
 
 One tool call produces these server events, in this order:
 
@@ -146,6 +146,8 @@ tool-finish  or  tool-error
 2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take a `checkpointer` argument and pass it to `compile`, since the server hands every graph the Postgres checkpointer.
 3. Add the graph to `backend/app/graphs/registry.py`.
 4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
+
+A graph reaches stored data only through its graph input, its graph output, or a port, which "Add a port" below describes.
 
 The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`. Every run is saved with its graph input and graph output. Read them back with `list_threads(graph_name)` and `list_runs(thread_id)` from `frontend/src/lib/run_history/`, and show the threads with the `ThreadList` component.
 
@@ -173,18 +175,29 @@ cd ../frontend
 npm run generate:events
 ```
 
-## Change a table
+## Add a table
 
-Every change to the database is a migration, a SQL file in `supabase/migrations/`.
+Every change to the database is a migration, a SQL file in `supabase/migrations/`. `backend/app/database/AGENTS.md` holds the rules a table follows.
 
-```
-supabase migration new <what_the_migration_does>
-supabase migration up
-```
+1. Create the migration with `supabase migration new <what_the_migration_does>`. Write the table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` trigger, row level security, the owner policy, and the grant to `row_owner`.
+2. Apply it with `supabase migration up`.
+3. Create `backend/app/database/<table_name>.py` with a row model that has one field per column, and the query functions the table needs. `files.py` shows both.
+4. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, and while the table lacks row level security or its owner policy.
 
-The first command creates an empty file to write the SQL in. The second applies every migration the local Postgres has not seen, and is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
+To change a table, add a new migration and change the row model with it. `supabase migration up` is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
 
-A table's columns are also stated by its row model in `backend/app/database/<table_name>.py`. Change both together: the tests in `backend/tests/automated/database/test_table_row.py` fail when they differ.
+## Add a port
+
+A port is an interface a graph receives in its run context. It serves the two things a graph cannot get from its graph input: a read that depends on what happens during the run, and saving a file. `FileStorage` is the one port so far, and a new port follows the same steps.
+
+1. Declare the interface in `backend/app/ports/<port_name>.py` as a `Protocol` marked `@runtime_checkable`. LangChain checks the type of every field of the run context when a tool takes it, and that check fails for a `Protocol` without the mark.
+2. Give its methods no owner argument, since a port acts for the owner of one run. Let them only read. Every write except saving a file happens after the run, from the graph output, because a run can fail halfway or repeat a node after it resumes from a checkpoint.
+3. Implement the port for one owner. `RunFileStorage` in `backend/app/file_library.py` does it for file storage, by calling the file library as the owner of the run it was created for. A port that searches a table gets a class in `backend/app/database/` named after what backs it, such as `PostgresImageSearch`.
+4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`, and create the port for each run in `Run.__init__` in `backend/app/api/runs.py`.
+5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
+6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
+
+`scripts.run_node` gives a node a run context without ports, so a node that needs one cannot be run alone yet.
 
 ## Known limits
 

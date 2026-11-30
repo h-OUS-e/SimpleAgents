@@ -1,7 +1,7 @@
 """Define the file storage port, through which a graph saves and reads files during a run."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 
@@ -15,6 +15,8 @@ class MissingFileError(LookupError):
 	"""Report a file id for which the owner of the run has no file."""
 
 
+# Let the port be checked at run time, which a tool that takes the run context requires
+@runtime_checkable
 class FileStorage(Protocol):
 	"""Save and read the files of the owner of one run.
 

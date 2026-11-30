@@ -60,6 +60,8 @@
 - Local server is inside backend/ dir
 - When adding or changing a graph, follow "Add a graph" in README.md.
 - Before adding, conducting, or recording a test, read backend/tests/AGENTS.md.
+- Before adding or changing a table, a migration, or a query, read backend/app/database/AGENTS.md.
+- When a graph needs stored data or files, follow "Add a port" in README.md.
 
 
 # Grilling sessions

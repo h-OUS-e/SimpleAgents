@@ -1,6 +1,6 @@
 # Storage design
 
-This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It is built in six steps. Steps 1 to 5 are done, and the section on build order says what each later step must deliver.
+This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It was built in six steps, which are all done. The rules that came out of it now live where they are used: `backend/app/database/AGENTS.md`, "Add a table" and "Add a port" in the README, the add-graph skill, and three records in `docs/adr/`. This file keeps the whole design in one place, with the reasons.
 
 The goal is a baseline that any app built from this repo can extend by following a few rules, whether the app is a wiki, a tool with signed-in users, or something that stores images.
 
@@ -109,7 +109,7 @@ Each step is working and committed before the next one starts.
 3. Done. The `files` migration, `FileBucket`, `FileLibrary` with its Postgres and fake implementations, the file storage port in the run context, the `/files` routes, and the image page with uploads that show at once, retry once and can be deleted.
 4. Done. The `file_embeddings` migration, `FileEmbedder`, background embedding on save, `scripts.embed_files`, the `/files/{file_id}/similar` route, and the Similar action on the image page.
 5. Done. `SIGN_IN` and the sign-in settings, the `Authenticator` with its three implementations, `SupabaseTokenVerifier`, the `connection-authenticate` client event, the `Authorization` header on HTTP routes, and the sign-in form in the frontend.
-6. The rules and records: `backend/app/database/AGENTS.md`, "Add a table" and "Add a port" in the README, the data access rule in the add-graph skill, the new terms in `CONTEXT.md` (User, Owner, Port, File, File storage, Embedding, Migration, Database connection), and three records in `docs/adr/` for plain Postgres behind ports, SQL written by hand, and ownership enforced by Postgres.
+6. Done. The rules and records: `backend/app/database/AGENTS.md`, "Add a table" and "Add a port" in the README, the data access rule in the add-graph skill, the new terms in `CONTEXT.md` (User, Owner, Port, File, File storage, Embedding, Migration, Database connection), and three records in `docs/adr/` for plain Postgres behind ports, SQL written by hand, and ownership enforced by Postgres.
 
 The finished work is shown on the article graph plus the image page. The postcard graph and a `Dockerfile` for the backend follow as separate work.
 

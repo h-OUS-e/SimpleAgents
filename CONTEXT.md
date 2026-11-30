@@ -30,6 +30,10 @@ _Avoid_: Graph config, graph spec
 A hook attached to one agent that runs around its model calls or tool calls. A graph has no middleware of its own.
 _Avoid_: Interceptor, plugin, callback
 
+**Port**:
+An interface a graph receives for the length of one run, to read stored data that depends on what happens during the run. A port only reads, except file storage, which also adds files.
+_Avoid_: Gateway, provider, service, adapter
+
 ### Tools
 
 **Tool**:
@@ -141,6 +145,80 @@ _Avoid_: Field message, field update
 **Tool event**:
 A server event that is one of `tool-start`, `tool-finish`, or `tool-error`, marking where a tool call is in its execution.
 _Avoid_: Tool message, tool update
+
+### Stored data
+
+**User**:
+A person the backend keeps data for, known by the id the sign-in service gave them.
+_Avoid_: Account, member, customer
+
+**Local user**:
+The one fixed user who owns every row on a backend that runs without sign-in.
+_Avoid_: Default user, anonymous user, guest
+
+**Owner**:
+The user a row belongs to. Every row names one, except the row of a user itself.
+_Avoid_: Creator, tenant, author
+
+**Database connection**:
+One open link between the backend and Postgres. Never shortened to "connection", which is the link to a browser tab.
+_Avoid_: Connection, session, client
+
+**Migration**:
+A SQL file that creates or changes tables, applied once to each database in the order of the file names.
+_Avoid_: Schema change, script, patch
+
+**Row model**:
+The class that states the columns of one table, with one field per column.
+_Avoid_: Entity, record, schema
+
+**Run history**:
+The saved threads and runs of every user: what each run was given, how it ended, and what it reported.
+_Avoid_: Run log, run store, archive
+
+### Files
+
+**File**:
+Stored bytes with a content type, such as an image or a PDF, kept for one owner. Text an app reads or edits is not a file.
+_Avoid_: Asset, attachment, blob, upload
+
+**File library**:
+The saved files of every user, which a user can list, load, compare and delete.
+_Avoid_: File store, file manager, gallery
+
+**File storage**:
+The port through which a graph saves and reads files as the owner of its run.
+_Avoid_: File system, file service
+
+**File bucket**:
+The place that holds the bytes of every file.
+_Avoid_: Blob store, disk, storage
+
+**File link**:
+A web address that loads one file for a short time without a sign-in.
+_Avoid_: Signed URL, download link, file path
+
+**Embedding**:
+The list of numbers a model gives a file, placed so that files that look alike get embeddings that are close.
+_Avoid_: Vector, encoding, feature
+
+**Similarity**:
+How close the embeddings of two files are, where 1 means they point the same way.
+_Avoid_: Score, distance, match
+
+### Sign-in
+
+**Sign-in**:
+How a person proves to the app which user they are. A setting switches it off, and every request then acts for the local user.
+_Avoid_: Login, auth, registration
+
+**Access token**:
+The signed text the sign-in service gives a signed-in user, which every request carries until it expires.
+_Avoid_: JWT, session token, key
+
+**Authenticate**:
+To find the user a request or a connection acts for, from its access token.
+_Avoid_: Authorize, log in, verify
 
 ### Tests
 
