@@ -53,7 +53,7 @@ uv run pytest
 uv run lint-imports
 ```
 
-`lint-imports` checks the import contracts in `backend/pyproject.toml`: no graph, tool, middleware, port, streaming, utility or settings module imports `app.server` or `app.database`, and `app.database` does not import `app.server`.
+`lint-imports` checks the import contracts in `backend/pyproject.toml`: no graph, tool, middleware, port, streaming, utility or settings module imports `app.server` or `app.database`, `app.database` does not import `app.server`, and no production code imports the fake ports in `app.ports.fakes`.
 
 The tests run whole graphs through a real WebSocket connection against a fake chat model and a fake Tavily client, so they call no model and never search the web.
 
@@ -67,6 +67,21 @@ uv run python -m scripts.run_node article planner
 ```
 
 This runs the node without the rest of its graph. It prints each run event as it arrives, as the JSON text the frontend would receive, and then the graph state after the node. The node input is read from `backend/scripts/node_inputs/<graph_name>/<node_name>.json`, or from the file you pass with `--node-input-path`. An agent node calls its real model and its real tools, so it needs their API keys or the ChatGPT login of that model, and it spends tokens and search credits.
+
+The ports of the node are fakes, so the node reads the same data on every run and needs no database. A node input file gives each port its data under the key `"$ports"`, which the script removes before validating the node input. For file storage, list the files the node starts with, each read from a path relative to the node input file:
+
+```json
+{
+	"note_text": "Rain at night",
+	"$ports": {
+		"file_storage": {
+			"files": [{"file_id": "01936f4e-0000-7000-8000-000000000001", "content_type": "image/png", "file_path": "files/rain.png"}]
+		}
+	}
+}
+```
+
+After the state, the script prints what the node saved through its ports, such as the id, content type and size of every file. A node that reads a port its node input file gives no data for stops with a message that names the port and the file.
 
 ## Change a setting
 
@@ -214,8 +229,7 @@ A port is an interface a graph receives in its run context. It serves the two th
 4. Add a field for the port to `RunContext` in `backend/app/graphs/run_context.py`. Create the port in `build_run_context`: in `GraphAdapter` in `backend/app/server/adapters/graphs/graph_adapter.py` when every graph gets it, or in the graph adapter of the graph that needs it. A port may act for another owner than the owner of the run, once `adapt_graph_input` has checked that this owner shared the data.
 5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
-
-`scripts.run_node` gives a node a run context without ports, so a node that needs one cannot be run alone yet.
+7. Write a fake of the port in `backend/app/ports/fakes/<port_name>.py` that keeps its data in memory, with `load_port`, which builds it from its entry under `"$ports"` in a node input file, and `describe_saved_data`. Add it to `FAKE_PORTS` in `backend/app/ports/fakes/registry.py`, so `scripts.run_node` can give the port to a node. `FakeFileStorage` shows both methods.
 
 ## Known limits
 

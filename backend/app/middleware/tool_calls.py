@@ -9,6 +9,8 @@ from langchain_core.tools import BaseTool
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 
+from app.ports.missing_port import MissingPortError
+
 
 # Create one middleware per tool, since a shared limit would also count the structured output
 def create_tool_call_limit_middlewares(
@@ -34,6 +36,9 @@ async def tool_error_middleware(
 		return await handler(request)
 	except GraphBubbleUp:
 		# Let LangGraph pause or stop the graph, which it signals with an exception
+		raise
+	except MissingPortError:
+		# Stop the node, since the model cannot carry on without a port the run never had
 		raise
 	except Exception as error:
 		return ToolMessage(

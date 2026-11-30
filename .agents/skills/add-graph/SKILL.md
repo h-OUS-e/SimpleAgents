@@ -18,7 +18,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 
 1. Write each tool and its automated tests before any agent, following "Add a tool". A tool behaves the same on every run, so prove it while nothing else can be at fault. Done when `uv run pytest` passes with a fake of whatever each tool reaches outside the server.
 2. Build the graph with one agent that holds every tool, as its only node. In `backend/config.toml`, give that agent the strongest model available, so a wrong graph output cannot be blamed on a weak model. Done when the four steps of "Add a graph" are complete and an automated test runs the graph on `FakeChatModel`.
-3. Run the node with `uv run python -m scripts.run_node <graph_name> <node_name>`, then read its run events and the state after it. An agent node calls its real model, so ask the user first.
+3. Run the node with `uv run python -m scripts.run_node <graph_name> <node_name>`, then read its run events, the state after it, and what it saved through its ports. Give a node that uses a port its data under `"$ports"` in its node input file, as "Run one node" in `README.md` shows. An agent node calls its real model, so ask the user first.
 4. Name the bottleneck those run events show, then make the one change in the table that fits it. Repeat from 3 until the user accepts the graph output.
 5. Lower the model of one agent at a time in `backend/config.toml`, and run its node again after each change. Done when the user accepts the graph output on the models that remain.
 

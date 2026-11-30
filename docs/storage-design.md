@@ -40,7 +40,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - A graph uses a port only for a read that depends on what happens during the run, such as a search. A port is an interface in `backend/app/ports/`. Its Postgres implementation lives in `backend/app/database/` and is named after what backs it, such as `PostgresImageSearch`, with a fake such as `FakeImageSearch` for tests.
 - Ports only read. File storage is the exception and only adds files. Every other write happens after the run, from graph output. A run can fail halfway or repeat a node after resuming from a checkpoint, and a write made during the run would then be left behind or happen twice.
 - Ports reach a graph through `RunContext`. `build_run_context` of the graph adapter builds them when the run starts, so graphs stay built once. A port acts for the owner of the run, or for another owner whose share `adapt_graph_input` has checked.
-- A test or `scripts.run_node` passes graph input from a file and a fake port. No code asks whether it is running in a test.
+- A test or `scripts.run_node` passes graph input from a file and a fake port. The fakes of ports live in `backend/app/ports/fakes/`, and `scripts.run_node` loads their data from the `"$ports"` key of the node input file. No code asks whether it is running in a test.
 
 ## Threads and runs
 
@@ -126,7 +126,6 @@ The finished work is shown on the article graph plus the image page. The postcar
 
 ## Left for later
 
-- How `scripts.run_node` supplies ports to a node that needs them. It passes a run context with no file storage today, and only a test graph uses the port so far.
 - Removing old checkpoints, which grow with every node of every run.
 
 ## Facts checked on 29 November 2026

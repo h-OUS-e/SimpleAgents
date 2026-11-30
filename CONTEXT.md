@@ -34,6 +34,10 @@ _Avoid_: Interceptor, plugin, callback
 An interface a graph receives for the length of one run, to read stored data that depends on what happens during the run. A port only reads, except file storage, which also adds files.
 _Avoid_: Gateway, provider, service, adapter
 
+**Fake port**:
+A port that keeps its data in memory, which `scripts.run_node` and tests give a node so it needs no database. It loads its data from the `"$ports"` key of a node input file.
+_Avoid_: Mock port, stub, in-memory port
+
 ### Tools
 
 **Tool**:

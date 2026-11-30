@@ -67,3 +67,19 @@ name = "The database does not import the server"
 type = "forbidden"
 source_modules = ["app.database"]
 forbidden_modules = ["app.server"]
+
+[[tool.importlinter.contracts]]
+name = "No production code imports a fake port"
+type = "forbidden"
+source_modules = [
+	"app.main",
+	"app.server",
+	"app.database",
+	"app.graphs",
+	"app.tools",
+	"app.middleware",
+	"app.streaming",
+	"app.utils",
+	"app.settings",
+]
+forbidden_modules = ["app.ports.fakes"]
