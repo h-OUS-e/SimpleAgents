@@ -14,6 +14,7 @@ from tests.automated.article_client import (
 	SECOND_RUN_ID,
 	SECOND_THREAD_ID,
 	SECTION_TEXT,
+	SECTION_TEXT_PIECES,
 	THREAD_ID,
 	UNKNOWN_RUN_ID,
 	create_client,
@@ -27,7 +28,7 @@ from tests.automated.fake_authenticator import (
 	authenticate_connection,
 	build_authorization_header,
 )
-from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_chat_model import FakeChatModel, RefusingChatModel
 from tests.automated.fake_run_history import FakeRunHistory
 from tests.automated.fake_user_deleter import FakeUserDeleter
 
@@ -116,6 +117,19 @@ def test_a_failed_run_is_saved_with_its_error_message():
 
 	assert runs[0]["run_status"] == "failed"
 	assert "FieldParserError" in runs[0]["error_message"]
+
+
+def test_a_run_that_ended_in_a_model_refusal_is_saved_as_failed():
+	writer_model = RefusingChatModel(text_pieces=SECTION_TEXT_PIECES, streamed_piece_count=2)
+
+	with create_client(create_planner_model(), writer_model) as client:
+		complete_run(client)
+		runs = client.get(f"/threads/{THREAD_ID}/runs").json()
+
+	# The saved run keeps the model refusal as its error, and no article built from refused text
+	assert runs[0]["run_status"] == "failed"
+	assert runs[0]["error_message"].startswith("ModelRefusalError")
+	assert runs[0]["graph_output"] is None
 
 
 def test_a_run_still_in_progress_when_the_server_stops_is_saved_as_cancelled():

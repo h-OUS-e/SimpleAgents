@@ -10,6 +10,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from app.graphs.run_context import RunContext
+from app.middleware.model_refusal import model_refusal_middleware
 from app.middleware.steering import steering_middleware
 from app.utils.prompts import read_agent_prompt
 
@@ -30,7 +31,11 @@ def create_writer_agent(model: BaseChatModel) -> CompiledStateGraph:
 	return create_agent(
 		model=model,
 		system_prompt=read_agent_prompt(__file__),
-		middleware=[steering_middleware],
+		middleware=[
+			steering_middleware,
+			# Fail the run on a model refusal, listed last so a fallback before it sees the error
+			model_refusal_middleware,
+		],
 		context_schema=RunContext,
 		name=WRITER_AGENT_NAME,
 	)

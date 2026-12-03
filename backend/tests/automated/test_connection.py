@@ -21,6 +21,7 @@ from tests.automated.article_client import (
 	RUN_ID,
 	SECOND_RUN_ID,
 	SECTION_TEXT,
+	SECTION_TEXT_PIECES,
 	THIRD_RUN_ID,
 	THREAD_ID,
 	UNKNOWN_RUN_ID,
@@ -32,7 +33,7 @@ from tests.automated.article_client import (
 )
 from tests.automated.default_settings import DEFAULT_SETTINGS, replace_section_settings
 from tests.automated.fake_authenticator import FakeAuthenticator, authenticate_connection
-from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_chat_model import FakeChatModel, RefusingChatModel
 from tests.automated.fake_tavily_client import SEARCH_HITS, FakeTavilyClient
 
 # ------------------------------------------------------------------
@@ -471,6 +472,50 @@ def test_malformed_structured_output_ends_the_run_with_an_error(writer_model: Fa
 
 	assert server_events[-1]["type"] == "run-error"
 	assert "FieldParserError" in server_events[-1]["data"]["error_message"]
+
+
+@pytest.mark.parametrize("planner_profile", [None, {"structured_output": True}])
+def test_a_model_refusal_by_the_planner_ends_the_run_with_an_error(
+	writer_model: FakeChatModel, planner_profile: dict[str, Any] | None
+):
+	planner_model = RefusingChatModel(profile=planner_profile)
+
+	with create_client(planner_model, writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	# The run error names the model refusal, under either structured output strategy
+	assert server_events[-1]["type"] == "run-error"
+	assert server_events[-1]["data"]["error_message"].startswith("ModelRefusalError")
+
+	# The planner task never finishes, and no writer is started on an outline that does not exist
+	assert events_of_type(server_events, "node-finish") == []
+	assert writer_model.received_messages == []
+
+
+def test_a_model_refusal_by_a_writer_ends_the_run_after_the_text_it_streamed():
+	writer_model = RefusingChatModel(text_pieces=SECTION_TEXT_PIECES, streamed_piece_count=2)
+
+	with create_client(create_planner_model(), writer_model) as client:
+		with client.websocket_connect("/connection") as websocket:
+			create_run(websocket)
+			server_events = receive_run_events(websocket)
+
+	# The text a writer streamed before the model refused has already reached the frontend
+	streamed_text = "".join(SECTION_TEXT_PIECES[:2])
+	message_deltas = events_of_type(server_events, "message-delta")
+	assert message_deltas
+	assert {event["data"]["node_name"] for event in message_deltas} == {"writer"}
+	assert streamed_text.startswith(message_deltas[0]["data"]["message_delta"])
+
+	# The run ends with the model refusal, and no article is assembled from the refused sections
+	assert server_events[-1]["type"] == "run-error"
+	assert server_events[-1]["data"]["error_message"].startswith("ModelRefusalError")
+	started_nodes = [
+		event["data"]["node_name"] for event in events_of_type(server_events, "node-start")
+	]
+	assert "assemble" not in started_nodes
 
 
 @pytest.mark.parametrize(

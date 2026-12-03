@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.graphs.article.state import ArticleState
 from app.graphs.run_context import RunContext
+from app.middleware.model_refusal import model_refusal_middleware
 from app.middleware.steering import steering_middleware
 from app.middleware.tool_calls import create_tool_call_limit_middlewares, tool_error_middleware
 from app.utils.prompts import read_agent_prompt
@@ -53,6 +54,8 @@ def create_planner_agent(
 			steering_middleware,
 			tool_error_middleware,
 			*create_tool_call_limit_middlewares(tools, max_tool_calls),
+			# Fail the run on a model refusal, listed last so a fallback before it sees the error
+			model_refusal_middleware,
 		],
 		context_schema=RunContext,
 		name=PLANNER_AGENT_NAME,

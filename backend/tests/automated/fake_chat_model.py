@@ -15,6 +15,10 @@ STRUCTURED_OUTPUT_TOOL_CALL_ID = "fake_tool_call"
 # Explains the failure of every model call of FailingChatModel
 FAILED_MODEL_CALL_ERROR_MESSAGE = "the fake model call failed"
 
+# Holds the refusal block and the finish reason of every model call of RefusingChatModel
+REFUSAL_BLOCK = {"type": "refusal", "refusal": "the fake model refuses this request"}
+REFUSAL_RESPONSE_METADATA = {"finish_reason": "refusal", "normalized_finish_reason": "refusal"}
+
 
 class FakeChatModel(BaseChatModel):
 	"""Stream scripted tool calls, then scripted text or scripted structured output.
@@ -175,3 +179,41 @@ class FailingChatModel(FakeChatModel):
 				raise RuntimeError(FAILED_MODEL_CALL_ERROR_MESSAGE)
 			streamed_piece_count += 1
 			yield chunk
+
+
+class RefusingChatModel(FakeChatModel):
+	"""Stream the first scripted pieces of the output, then end the model call with a refusal.
+
+	The refusal has the two marks every provider's response is translated to: a refusal
+	block, and a finish reason of `refusal`. The message the v3 stream assembles keeps
+	only the finish reason.
+	"""
+
+	streamed_piece_count: int = 0
+
+	async def _astream(
+		self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+	) -> AsyncIterator[ChatGenerationChunk]:
+		# Stream the scripted output up to the piece the refusal replaces
+		streamed_piece_count = 0
+		async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
+			if streamed_piece_count == self.streamed_piece_count:
+				break
+			streamed_piece_count += 1
+			yield chunk
+
+		yield ChatGenerationChunk(
+			message=AIMessageChunk(
+				content=[dict(REFUSAL_BLOCK)], response_metadata=dict(REFUSAL_RESPONSE_METADATA)
+			)
+		)
+
+	# Return the refusal alone, since a model call that is not streamed sends no pieces first
+	def _generate(
+		self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+	) -> ChatResult:
+		self.received_messages.append(list(messages))
+		message = AIMessage(
+			content=[dict(REFUSAL_BLOCK)], response_metadata=dict(REFUSAL_RESPONSE_METADATA)
+		)
+		return ChatResult(generations=[ChatGeneration(message=message)])

@@ -179,7 +179,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/server/sign_in/sign_in_settings.py` | The sign-in settings read from `.env`, which the frontend asks the backend for |
 | `supabase/migrations/` | The SQL files that create and change the tables, applied in the order of their names |
 | `backend/app/tools/` | The tools any graph can use, and the tool call caption |
-| `backend/app/middleware/` | Steering, the tool call limit, and what happens when a tool fails |
+| `backend/app/middleware/` | Steering, the tool call limit, what happens when a tool fails, and what happens when a model refuses |
 | `backend/app/graphs/article/` | The example graph, its agents and their prompts |
 | `frontend/src/lib/connection/` | The WebSocket connection, with reconnection |
 | `frontend/src/lib/run_state/` | What the page shows for a run, built from server events |
@@ -315,6 +315,8 @@ What an app keeps for a user goes with them in two ways:
 - Steering reaches an agent before its next model call. It does not interrupt a model call that is already generating.
 - The tool call limit counts each tool of an agent separately. LangChain's limit across all tools would also count the structured output, which is a tool call under the tool strategy.
 - A tool cannot report progress while it executes. LangGraph emits `tool-output-delta` for that, and no server event carries it yet.
+- A model refusal fails the run once its model call has ended, so the text and fields the model streamed before it stay on the page next to the run error. When the refusal cuts a structured output short, the run error names a `FieldParserError` and not the model refusal, since the field parser fails the run first.
+- LangChain's `ModelRefusalMiddleware` misses a model refusal in this server, since the message `astream_events(version="v3")` assembles from a streamed model call keeps the finish reason and drops the refusal block, as of langchain-core 1.8.5. `StreamedModelRefusalMiddleware` in `backend/app/middleware/model_refusal.py` reads the finish reason too, and its run error does not carry the refusal text of the provider.
 - Kept run events live in memory and are lost when the server restarts, and `finished_run_retention_seconds` in `backend/config.toml` after the run has finished. A saved run shows its graph output, but its streaming cannot be replayed. A cancelled or failed run keeps only what its graph adapter built from the partial output of the run, so a graph without a graph adapter of its own keeps nothing of such a run.
 - A run still in progress when the server stops is saved as cancelled. If the server is killed instead, the run is saved as failed the next time it starts.
 - Run the backend as one instance. Runs live in its memory, and a starting instance fails every run it finds in progress.
