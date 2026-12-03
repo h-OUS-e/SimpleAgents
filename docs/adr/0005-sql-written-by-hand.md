@@ -12,6 +12,6 @@ The two rules this design rests on are SQL under any tool: row level security po
 ## Consequences
 
 - Adding a table touches a migration, a row model and query functions, and nothing generates one from another. "Add a table" in the README lists them.
-- A test compares every row model to the columns of its table, and fails when a migration and its row model differ. The same tests fail for a table without row level security or without an owner policy.
+- A test compares every row model to the columns of its table, and fails when a migration and its row model differ. The same tests fail for a table without row level security or without the policies of its table kind.
 - A query reads rows with `select *` into a row model that refuses unknown fields, so a column missing from the row model fails the first time the table is read.
 - Whoever changes the database needs to read SQL. The migrations are short and alike, so a new table starts as a copy of `threads`.

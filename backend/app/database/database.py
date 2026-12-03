@@ -81,9 +81,10 @@ def create_database_connection_pool(
 class Database:
 	"""Hold the pools of database connections and open every transaction of the backend.
 
-	An owner transaction acts for one user, and Postgres hides every row that user does not
-	own. A backend transaction acts for no user and reads every row. LangGraph keeps its
-	checkpoints through a pool of its own, which reads the checkpoint schema.
+	An owner transaction acts for one user, and Postgres hides every row the policies of its
+	table do not let that user read. A backend transaction acts for no user and reads every
+	row. LangGraph keeps its checkpoints through a pool of its own, which reads the checkpoint
+	schema.
 	"""
 
 	def __init__(self, database_url: str, database_settings: DatabaseSettings) -> None:
@@ -136,11 +137,12 @@ class Database:
 		"""Open a transaction that acts for one owner.
 
 		Args:
-			owner_id: The id of the user whose rows the transaction may read and write.
+			owner_id: The id of the user the transaction acts for, who reads and writes the rows
+				they own and reads the shared rows and public rows the policies let them.
 
 		Yields:
 			A database connection on which Postgres applies the row level security policies
-			of that owner until the transaction ends.
+			to that user until the transaction ends.
 		"""
 		async with (
 			self._database_connection_pool.connection() as database_connection,

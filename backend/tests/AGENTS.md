@@ -23,6 +23,8 @@ A test that calls a real model needs the user's approval first, as the root `AGE
 - Create the server for a test of the routes or the connection with `create_client` from `article_client.py`. It keeps checkpoints in `InMemorySaver`, threads and runs in `FakeRunHistory`, and files in `FakeFileLibrary`, and deletes users with `FakeUserDeleter`, so the test needs no Postgres and no bucket. `create_server_client` in `server_client.py` does the same for any other graph, and `create_server_application` returns the server without a client, for an async test that enters its lifespan itself, as `test_run_triggers.py` does.
 - Put a test that needs Postgres in `automated/database/`. Its `database` fixture opens the local Postgres of `supabase start` and skips the test when Postgres is not running. Every other automated test runs without a database. The `file_bucket` fixture does the same for the local file bucket, and gives the tests a bucket of their own that is emptied when the test session ends.
 - Give a database test users of its own through the `owner_id` and `other_owner_id` fixtures. They delete those users, and every row the users own, when the test ends.
+- Give a database test that needs a table no migration creates a schema of its own, and drop the schema when the test ends, as the `table_kind_tables` fixture in `test_table_kinds.py` does. A table left in `public` fails `test_table_row.py`, which expects a row model for each.
+- Check the tables of a schema against the rules of their table kind with `list_table_rule_violations` in `table_rules.py`. `test_table_row.py` runs it on the tables of the backend, and `test_table_kinds.py` on tables that break one rule each.
 
 ## Test records
 

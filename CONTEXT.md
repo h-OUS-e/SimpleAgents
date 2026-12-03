@@ -181,8 +181,16 @@ The one fixed user who owns every row on a backend that runs without sign-in.
 _Avoid_: Default user, anonymous user, guest
 
 **Owner**:
-The user a row belongs to. Every row names one, except the row of a user itself.
+The user a row belongs to. Every row names one, except a row of a public table and the row of a user itself. A user who owns no row is still a user.
 _Avoid_: Creator, tenant, author
+
+**Table kind**:
+Who reads and who writes the rows of a table. An owned table is read and written by the owner of each row, a shared table is also read by the users the owner named, and a public table is read by every user and written only by the backend.
+_Avoid_: Table type, access level, visibility
+
+**Share**:
+A row of a `<table>_shares` table, which lets one user read one row of a shared table. Only the owner of that row writes it.
+_Avoid_: Permission, grant, invite, access
 
 **Database connection**:
 One open link between the backend and Postgres. Never shortened to "connection", which is the link to a browser tab.

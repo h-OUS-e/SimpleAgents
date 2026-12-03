@@ -253,10 +253,11 @@ npm run generate:events
 
 Every change to the database is a migration, a SQL file in `supabase/migrations/`. `backend/app/database/AGENTS.md` holds the rules a table follows.
 
-1. Create the migration with `supabase migration new <what_the_migration_does>`. Write the table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` database trigger, row level security, the owner policy, and the grant to `row_owner`.
-2. Apply it with `supabase migration up`.
-3. Create `backend/app/database/tables/<table_name>.py` with a row model that has one field per column, and the query functions the table needs. `files.py` shows both.
-4. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, and while the table lacks row level security or its owner policy.
+1. Pick the table kind, which says who reads and who writes a row. An owned table is read and written by the owner of each row. A shared table is written by the owner and also read by the users the owner named. A public table is read by every user and written only by the backend.
+2. Create the migration with `supabase migration new <what_the_migration_does>`. Write an owned table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` database trigger, row level security, the owner policy, and the grant to `row_owner`. A shared table adds a `<table>_shares` table and one more policy, and a public table leaves out `owner_id` and grants `row_owner` only `select`. "Table kinds" in `backend/app/database/AGENTS.md` holds the SQL of each.
+3. Apply it with `supabase migration up`.
+4. Create `backend/app/database/tables/<table_name>.py` with a row model that has one field per column and extends the base row model of the table kind, and the query functions the table needs. `files.py` shows both for an owned table. A `<table>_shares` table gets a module and a row model of its own.
+5. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, while the row model extends the base of no table kind, and while the table lacks row level security or a policy of its table kind.
 
 To change a table, add a new migration and change the row model with it. `supabase migration up` is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
 
@@ -271,6 +272,8 @@ A port is an interface a graph receives in its run context. It serves the two th
 5. Use the port in a node through `runtime.context.<port_name>`. For an agent, write a tool that takes `runtime: ToolRuntime[RunContext]` and reads the port from `runtime.context` when it is called, and have the node of that agent pass `context=runtime.context` to it.
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
 7. Write a fake of the port in `backend/app/ports/fakes/<port_name>.py` that keeps its data in memory, with `load_port`, which builds it from its entry under `"$ports"` in a node input file, and `describe_saved_data`. Add it to `FAKE_PORTS` in `backend/app/ports/fakes/registry.py`, so `scripts.run_node` can give the port to a node. `FakeFileStorage` shows both methods.
+
+A run that works on a row of a shared table follows the same steps. `adapt_graph_input` of the app checks that the row the graph input names is shared with the owner of the run, and refuses the run with `RunRefusedError` when it is not. The run then reads the shared rows through a port that `build_run_context` made.
 
 ## Add a run trigger
 
@@ -303,7 +306,7 @@ A failure before step 2 leaves the `users` row, and one after it leaves only byt
 
 What an app keeps for a user goes with them in two ways:
 
-- A table of the app follows "Add a table", whose `owner_id` foreign key deletes its rows with the `users` row. Files go through the file library, which keeps their bytes under the prefix of the owner.
+- A table of the app follows "Add a table", whose `owner_id` foreign key deletes its rows with the `users` row. A share that names the user goes the same way, through its `shared_with_user_id` foreign key, and the rows of a public table stay. Files go through the file library, which keeps their bytes under the prefix of the owner.
 - Data the app keeps anywhere else is named by a key that starts with the owner id, so it can be found once the rows are gone. Subclass `PostgresUserDeleter`, override `delete_outside_tables` to call `super()` and then delete that data, and create the subclass in `backend/app/server/open_server_dependencies.py`. `test_postgres_user_deleter.py` shows that every row is gone when `delete_outside_tables` is called.
 
 ## Known limits
@@ -324,6 +327,7 @@ What an app keeps for a user goes with them in two ways:
 - An upload is checked by the content type the browser names, not by its bytes. A file link serves the file from the bucket's own address, so an uploaded SVG cannot run scripts on the pages of the app.
 - The image page asks the backend for one file link per image, and a link stops working after `FILE_LINK_SECONDS`. An image already on the page stays, and reloading the page asks for new links.
 - No graph takes a file id in its graph input yet, so nothing checks such ids before a run starts.
+- A file always has an owner, so a public table cannot name a file. The bytes of a file are kept under `<owner_id>/<file_id>`, and a file without an owner has no file key yet.
 - A graph with `checkpoints = "keep_all"` keeps every checkpoint until its thread is deleted. LangGraph adds about 6 for every run of a node that calls an agent, each holding a copy of the state.
 - Under `"delete"` and `"keep_latest"` LangGraph saves a checkpoint only when a run ends. A server that is killed during a run leaves its thread at the state the run before it ended with.
 - `"keep_latest"` cannot prune a thread whose state uses a LangGraph `DeltaChannel`. The prune fails and is logged, and the thread keeps one more checkpoint after every run. `create_agent` uses none.

@@ -15,7 +15,7 @@ The goal is a baseline that any app built from this repo can extend by following
 ## Tables
 
 - The core tables are `users`, `threads`, `runs`, `files` and `file_embeddings`. An app adds typed tables of its own, named after the app, such as `postcard_ideas`. There is no generic table that holds JSON for any app.
-- Every table has `id`, `owner_id`, `created_at` and `updated_at`. The `users` table is the one exception: its `id` is the owner.
+- Every table has `id`, `owner_id`, `created_at` and `updated_at`. The `users` table is one exception, since its `id` is the owner. A public table, which every user reads and only the backend writes, is the other. It was added later, together with the shared table, and `backend/app/database/AGENTS.md` describes the three table kinds.
 - An `id` is a UUID. The backend generates version 7 UUIDs with `create_row_id()`, which sort by creation time. The frontend generates the ids of threads, runs and uploaded files itself, so the page can show them before the backend answers.
 - Table names are plural snake case. A column that points at another table is `<singular>_id`. An embeddings table is `<singular>_embeddings`.
 - A column that points at another owned table uses a foreign key on `(id, owner_id)`, so a row cannot point at a row of another owner.
@@ -27,7 +27,7 @@ The goal is a baseline that any app built from this repo can extend by following
 
 Postgres enforces ownership, so a query that forgets to filter by owner still returns only the owner's rows.
 
-- Every table enables row level security and has a policy that compares `owner_id` to `current_owner_id()`.
+- Every table enables row level security and has the policies of its table kind. An owned table has one, which compares `owner_id` to `current_owner_id()`.
 - `Database.open_owner_transaction(owner_id)` switches to the `row_owner` role and names the owner, both for that transaction only. The policies bind that role.
 - `Database.open_backend_transaction()` acts for no owner and reads every row. It is for work that belongs to the backend itself, such as creating a user.
 - The policies read the owner from a Postgres function of our own. They do not use Supabase's `auth.uid()`, so they also work on a Postgres that is not Supabase.
