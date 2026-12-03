@@ -44,7 +44,7 @@ def running_file_bucket(file_bucket: FileBucket) -> None:
 
 # Build the article graph on fake models, whichever graph name the server asks for
 def build_graph_definition(
-	graph_name: str, settings: Settings, checkpointer: BaseCheckpointSaver
+	graph_name: str, settings: Settings, checkpointer: BaseCheckpointSaver | None
 ) -> GraphDefinition:
 	return build_fake_article_graph_definition(
 		create_planner_model(), create_writer_model(), checkpointer, settings=settings

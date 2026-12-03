@@ -123,3 +123,29 @@ def test_refuses_the_settings_of_a_graph_the_server_cannot_run():
 
 	with pytest.raises(SettingsError, match=r"\[graphs\.artcle\]"):
 		settings.check_graph_names(["article"])
+
+
+def test_a_graph_takes_its_own_checkpoint_policy():
+	settings = DEFAULT_SETTINGS.model_copy(
+		update={
+			"default_checkpoints": "keep_all",
+			"graphs": {"article": GraphSettings(checkpoints="off")},
+		}
+	)
+
+	assert settings.read_checkpoint_policy("article") == "off"
+
+
+def test_a_graph_without_a_checkpoint_policy_takes_the_default():
+	settings = DEFAULT_SETTINGS.model_copy(update={"default_checkpoints": "delete", "graphs": {}})
+
+	assert settings.read_checkpoint_policy("article") == "delete"
+
+
+def test_refuses_an_unknown_checkpoint_policy_and_names_it(tmp_path: Path):
+	settings_path = write_changed_settings_file(
+		tmp_path, 'default_checkpoints = "keep_latest"', 'default_checkpoints = "keep_some"'
+	)
+
+	with pytest.raises(SettingsError, match="default_checkpoints"):
+		load_settings(settings_path)

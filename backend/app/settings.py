@@ -45,7 +45,13 @@ class AgentSettingsOverride(SettingsSection):
 	max_tool_calls: int | None = None
 
 
+# Names whether a graph keeps checkpoints, and which of them stay when a run ends
+CheckpointPolicy = Literal["off", "delete", "keep_latest", "keep_all"]
+
+
 class GraphSettings(SettingsSection):
+	# Holds the checkpoint policy of the graph, or None to take the default
+	checkpoints: CheckpointPolicy | None = None
 	# Holds the settings each agent overrides, keyed by agent name
 	agents: dict[str, AgentSettingsOverride] = {}
 
@@ -110,6 +116,7 @@ class Settings(SettingsSection):
 
 	default_model: str
 	default_max_tool_calls: int
+	default_checkpoints: CheckpointPolicy
 	# Holds the settings of each graph that overrides a default, keyed by graph name
 	graphs: dict[str, GraphSettings] = {}
 	tools: ToolSettings
@@ -131,6 +138,11 @@ class Settings(SettingsSection):
 				else agent_settings_override.max_tool_calls
 			),
 		)
+
+	# Return the checkpoint policy of a graph, taking the default when the graph names none
+	def read_checkpoint_policy(self, graph_name: str) -> CheckpointPolicy:
+		graph_settings = self.graphs.get(graph_name, GraphSettings())
+		return graph_settings.checkpoints or self.default_checkpoints
 
 	# Refuse the settings of a graph the server cannot run, since its name is likely misspelled
 	def check_graph_names(self, graph_names: Collection[str]) -> None:

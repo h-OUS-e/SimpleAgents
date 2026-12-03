@@ -12,6 +12,9 @@ from pydantic import Field
 
 STRUCTURED_OUTPUT_TOOL_CALL_ID = "fake_tool_call"
 
+# Explains the failure of every model call of FailingChatModel
+FAILED_MODEL_CALL_ERROR_MESSAGE = "the fake model call failed"
+
 
 class FakeChatModel(BaseChatModel):
 	"""Stream scripted tool calls, then scripted text or scripted structured output.
@@ -156,3 +159,19 @@ class FakeChatModel(BaseChatModel):
 			message = AIMessage(content="".join(self.text_pieces))
 
 		return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+class FailingChatModel(FakeChatModel):
+	"""Stream the first scripted pieces of the output, then fail the model call."""
+
+	streamed_piece_count: int = 2
+
+	async def _astream(
+		self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+	) -> AsyncIterator[ChatGenerationChunk]:
+		streamed_piece_count = 0
+		async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
+			if streamed_piece_count == self.streamed_piece_count:
+				raise RuntimeError(FAILED_MODEL_CALL_ERROR_MESSAGE)
+			streamed_piece_count += 1
+			yield chunk

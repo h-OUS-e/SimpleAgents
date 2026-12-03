@@ -13,6 +13,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - What a run reports when it ends. `build_graph_output` picks it from the final state.
 - What the graph reaches outside the server. Each of those is a tool.
 - What stored data the graph reads, and what it leaves behind when a run ends.
+- Whether the next run on a thread reads what the last run left in the state. That picks the `checkpoints` setting of the graph in `backend/config.toml`: `"keep_latest"` when it does, `"off"` when the graph input holds everything a run needs. "Add a graph" in `README.md` describes every value.
 
 ## Build in this order
 
@@ -36,6 +37,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 
 - Give an agent a structured output schema when code reads what it returns. `start_section_writers` reads the outline, so the planner has one. The writer has none, because a person reads its text.
 - Store a structured output in the state with `model_dump()`, so the state holds plain data that any checkpointer can save.
+- Keep only plain data in the state of a graph whose checkpoints are not off: dicts, lists, strings, numbers, booleans and None. LangGraph logs a warning when a checkpoint holds a custom type, and says a future version will refuse it.
 - Give every agent `steering_middleware` and `context_schema=RunContext`, and have its node pass `context=runtime.context`. Steer texts travel in the run context, so an agent whose node passes none never reads a steer.
 - Keep what stays the same for an agent in `prompt.md` next to its `agent.py`. Put what changes per task in the human message, which `build_section_request` builds for the writer.
 - Send each parallel task its own input with `Send`. Have the task write under its position into a state field with a reducer, the way `section_texts` works, so the order holds whichever task finishes first.

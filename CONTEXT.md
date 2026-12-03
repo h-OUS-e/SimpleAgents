@@ -75,8 +75,12 @@ One conversation whose checkpoints are kept together, so a later run can continu
 _Avoid_: Session, conversation, chat
 
 **Checkpoint**:
-A saved copy of the graph state taken after a node finishes.
+A saved copy of the graph state, taken after every step of a run or only when the run ends, as the checkpoint policy of the graph decides.
 _Avoid_: Snapshot, save point
+
+**Checkpoint policy**:
+What a graph does with the checkpoints of a thread, set by its `checkpoints` setting: keep none, delete them when a run ends, keep only the latest state, or keep all.
+_Avoid_: Checkpoint mode, retention, durability
 
 **Partial output**:
 What every task of a run streamed before the run ended: its structured output fields so far and its message text. A graph adapter receives it to save what a cancelled or failed run produced.

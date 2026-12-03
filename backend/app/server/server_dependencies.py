@@ -23,7 +23,7 @@ class ServerDependencies:
 	graph_adapters: Mapping[str, GraphAdapter]
 	run_history: RunHistory
 	file_library: FileLibrary
-	# Keeps the checkpoints of every graph, so a deleted thread loses its checkpoints too
+	# Keeps the checkpoints of every graph that has them, so a deleted thread loses them too
 	checkpointer: BaseCheckpointSaver
 	# Names the user each request and each connection acts for
 	authenticator: Authenticator

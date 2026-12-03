@@ -7,6 +7,9 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.types import Durability
+
 from app.database.run_history import FinishedRunStatus
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
@@ -22,10 +25,27 @@ from app.server.events import (
 )
 from app.server.runs.partial_output import PartialOutput
 from app.server.server_dependencies import ServerDependencies
+from app.settings import CheckpointPolicy
 
 logger = logging.getLogger(__name__)
 
 RunEventReceiver = Callable[[RunEvent], None]
+
+# Names when LangGraph saves checkpoints under each policy, None for after every step as today
+_DURABILITY_BY_CHECKPOINT_POLICY: dict[CheckpointPolicy, Durability | None] = {
+	"off": None,
+	"delete": "exit",
+	"keep_latest": "exit",
+	"keep_all": None,
+}
+
+# Names the prune strategy each checkpoint policy applies when a run ends, if any
+_PRUNE_STRATEGY_BY_CHECKPOINT_POLICY: dict[CheckpointPolicy, str | None] = {
+	"off": None,
+	"delete": "delete",
+	"keep_latest": "keep_latest",
+	"keep_all": None,
+}
 
 
 class Run:
@@ -64,6 +84,7 @@ class Run:
 
 		# Mark a run that is saving how it ended without completing, which a cancel must not stop
 		self._is_ending = False
+		self._is_checkpoint_policy_applied = False
 
 		# Hold every steer text sent to the run, which its run context shares once it is built
 		self._steer_texts: list[str] = []
@@ -157,6 +178,7 @@ class Run:
 
 			# Execute the graph, then let the graph adapter save what the app keeps from it
 			graph_output = await self._execute_graph(graph_input, run_context)
+			await self._apply_checkpoint_policy()
 			graph_output = await self._adapt_graph_output("completed", graph_output)
 
 			# Save how the run ended before reporting it, so the frontend can read the saved run
@@ -188,11 +210,17 @@ class Run:
 	) -> dict[str, Any]:
 		graph_definition = self._graph_definition
 		graph_event_adapter = GraphEventAdapter()
+
+		# Save checkpoints as rarely as the checkpoint policy allows
+		durability = _DURABILITY_BY_CHECKPOINT_POLICY[graph_definition.checkpoint_policy]
+		durability_options = {} if durability is None else {"durability": durability}
+
 		graph_event_stream = await graph_definition.graph.astream_events(
 			graph_input,
 			{"configurable": {"thread_id": str(self._thread_id)}},
 			version="v3",
 			context=run_context,
+			**durability_options,
 		)
 
 		# Adapt each graph event as it arrives, stopping the graph if this task is cancelled
@@ -204,6 +232,27 @@ class Run:
 			final_state = await graph_event_stream.output()
 
 		return graph_definition.build_graph_output(final_state or {})
+
+	# Prune the checkpoints of the thread as the checkpoint policy says, once, logging a failure
+	async def _apply_checkpoint_policy(self) -> None:
+		if self._is_checkpoint_policy_applied:
+			return
+
+		checkpoint_policy = self._graph_definition.checkpoint_policy
+		prune_strategy = _PRUNE_STRATEGY_BY_CHECKPOINT_POLICY[checkpoint_policy]
+		checkpointer = self._graph_definition.graph.checkpointer
+		if prune_strategy is not None and isinstance(checkpointer, BaseCheckpointSaver):
+			try:
+				await checkpointer.aprune([str(self._thread_id)], strategy=prune_strategy)
+			except Exception:
+				logger.exception(
+					"checkpoints of run %s could not be pruned as %s",
+					self.run_id,
+					checkpoint_policy,
+				)
+
+		# Mark the policy applied only now, so a cancel during the prune lets the run prune again
+		self._is_checkpoint_policy_applied = True
 
 	# Let the graph adapter save what the app keeps from the run, once, and return the graph output
 	async def _adapt_graph_output(
@@ -236,6 +285,9 @@ class Run:
 		self._is_ending = True
 		if not self._is_saved:
 			return None
+
+		# Apply the checkpoint policy, which holds however the run ended
+		await self._apply_checkpoint_policy()
 
 		# Let the graph adapter save what the run produced, unless it already ran for this run
 		graph_output = None

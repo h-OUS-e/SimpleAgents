@@ -53,7 +53,7 @@ def create_writer_model() -> FakeChatModel:
 def build_fake_article_graph_definition(
 	planner_model: FakeChatModel,
 	writer_model: FakeChatModel,
-	checkpointer: BaseCheckpointSaver,
+	checkpointer: BaseCheckpointSaver | None,
 	tavily_client: FakeTavilyClient | None = None,
 	settings: Settings = DEFAULT_SETTINGS,
 ) -> GraphDefinition:

@@ -7,6 +7,8 @@ from typing import Any
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel
 
+from app.settings import CheckpointPolicy
+
 
 @dataclass(frozen=True)
 class GraphDefinition:
@@ -16,3 +18,5 @@ class GraphDefinition:
 	graph_input_schema: type[BaseModel]
 	# Picks what the `run-finish` server event reports from the final graph state
 	build_graph_output: Callable[[dict[str, Any]], dict[str, Any]]
+	# Names which checkpoints stay when a run ends, which the server sets from the settings
+	checkpoint_policy: CheckpointPolicy = "keep_all"

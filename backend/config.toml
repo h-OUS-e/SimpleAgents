@@ -12,8 +12,19 @@ default_model = "anthropic:claude-sonnet-5-5"
 default_max_tool_calls = 3
 
 # ------------------------------------------------------------------
+# Graph defaults
+# ------------------------------------------------------------------
+
+# Choose "off", "delete", "keep_latest" or "keep_all" for the checkpoints of a graph, which "Add a graph" in README.md describes
+default_checkpoints = "keep_latest"
+
+# ------------------------------------------------------------------
 # Graphs
 # ------------------------------------------------------------------
+
+# Give a graph its own checkpoints setting in a table named [graphs.<graph_name>]
+[graphs.article]
+checkpoints = "keep_latest"
 
 # Give an agent its own model or tool call limit, in a table named [graphs.<graph_name>.agents.<agent_name>]
 [graphs.article.agents.planner]

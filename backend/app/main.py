@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -39,6 +40,39 @@ def create_authenticator(database: Database, sign_in_settings: SignInSettings) -
 	return PostgresAuthenticator(database, SupabaseTokenVerifier(sign_in_settings.supabase_url))
 
 
+GraphDefinitionBuilder = Callable[[str, Settings, BaseCheckpointSaver | None], GraphDefinition]
+
+
+def build_graph_definitions(
+	graph_names: Sequence[str],
+	settings: Settings,
+	checkpointer: BaseCheckpointSaver,
+	graph_definition_builder: GraphDefinitionBuilder = build_graph_definition,
+) -> dict[str, GraphDefinition]:
+	"""Build every graph under the checkpoint policy its settings name.
+
+	Args:
+		graph_names: The graphs to build.
+		settings: The settings every graph is built with, which name its checkpoint policy.
+		checkpointer: Where every graph whose checkpoints are not off keeps them.
+		graph_definition_builder: Builds the graph definition with a given name from the
+			settings, keeping its checkpoints in the given checkpointer, or none when it is None.
+
+	Returns:
+		The graph definition of each graph, keyed by graph name, holding its checkpoint policy.
+		A graph whose checkpoints are off is compiled without a checkpointer.
+	"""
+	graph_definitions: dict[str, GraphDefinition] = {}
+	for graph_name in graph_names:
+		checkpoint_policy = settings.read_checkpoint_policy(graph_name)
+		graph_checkpointer = None if checkpoint_policy == "off" else checkpointer
+		graph_definition = graph_definition_builder(graph_name, settings, graph_checkpointer)
+		graph_definitions[graph_name] = replace(
+			graph_definition, checkpoint_policy=checkpoint_policy
+		)
+	return graph_definitions
+
+
 @asynccontextmanager
 async def open_server_dependencies(
 	settings: Settings,
@@ -49,9 +83,7 @@ async def open_server_dependencies(
 	authenticator_creator: Callable[
 		[Database, SignInSettings], Authenticator
 	] = create_authenticator,
-	graph_definition_builder: Callable[
-		[str, Settings, BaseCheckpointSaver], GraphDefinition
-	] = build_graph_definition,
+	graph_definition_builder: GraphDefinitionBuilder = build_graph_definition,
 	graph_names: Sequence[str] = GRAPH_NAMES,
 ) -> AsyncGenerator[ServerDependencies]:
 	"""Open the database and the file bucket, and build on them what the server needs.
@@ -67,7 +99,8 @@ async def open_server_dependencies(
 		authenticator_creator: Creates what names the user of each request, from the
 			database and the sign-in settings.
 		graph_definition_builder: Builds the graph definition with a given name from the
-			settings, which keeps its checkpoints in the given checkpointer.
+			settings, which keeps its checkpoints in the given checkpointer, or keeps none
+			when it is None.
 		graph_names: The graphs to build. The settings may override no other graph.
 
 	Yields:
@@ -99,10 +132,9 @@ async def open_server_dependencies(
 
 		# Build every graph before the first connection, so a missing API key stops the server here
 		checkpointer = await open_checkpointer(database)
-		graph_definitions = {
-			graph_name: graph_definition_builder(graph_name, settings, checkpointer)
-			for graph_name in graph_names
-		}
+		graph_definitions = build_graph_definitions(
+			graph_names, settings, checkpointer, graph_definition_builder
+		)
 
 		try:
 			yield ServerDependencies(

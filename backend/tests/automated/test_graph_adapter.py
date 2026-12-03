@@ -1,14 +1,12 @@
 """Run graphs through a real connection with graph adapters, one of which reaches a fake diary."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
 from fastapi.testclient import TestClient
-from langchain_core.messages import BaseMessage
-from langchain_core.outputs import ChatGenerationChunk
 from langgraph.checkpoint.memory import InMemorySaver
 from starlette.testclient import WebSocketTestSession
 
@@ -40,7 +38,11 @@ from tests.automated.diary_graph_adapter import (
 	DiaryServerDependencies,
 	read_diary,
 )
-from tests.automated.fake_chat_model import FakeChatModel
+from tests.automated.fake_chat_model import (
+	FAILED_MODEL_CALL_ERROR_MESSAGE,
+	FailingChatModel,
+	FakeChatModel,
+)
 from tests.automated.fake_diary import FakeDiary
 from tests.automated.fake_file_library import FakeFileLibrary
 from tests.automated.fake_run_history import FakeRunHistory
@@ -49,7 +51,6 @@ from tests.automated.server_client import create_server_client
 OTHER_OWNER_ID = UUID(int=202)
 SHARED_FILE_ID = UUID(int=301)
 ENTRY_TEXT = "Rain at night"
-WRITER_ERROR_MESSAGE = "the writer model stopped"
 
 # ------------------------------------------------------------------
 # Graph adapters and models
@@ -88,22 +89,6 @@ class PartialOutputGraphAdapter(GraphAdapter):
 			}
 		self.returned_graph_outputs.append(graph_output)
 		return graph_output
-
-
-class FailingChatModel(FakeChatModel):
-	"""Stream the first scripted pieces of the output, then fail the model call."""
-
-	streamed_piece_count: int = 2
-
-	async def _astream(
-		self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
-	) -> AsyncIterator[ChatGenerationChunk]:
-		streamed_piece_count = 0
-		async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
-			if streamed_piece_count == self.streamed_piece_count:
-				raise RuntimeError(WRITER_ERROR_MESSAGE)
-			streamed_piece_count += 1
-			yield chunk
 
 
 # ------------------------------------------------------------------
@@ -402,7 +387,7 @@ def test_a_failed_run_saves_what_its_graph_adapter_returned_and_reports_the_same
 	assert runs[0].graph_output == graph_adapter.returned_graph_outputs[0]
 	assert run_events[-1]["type"] == "run-error"
 	assert run_events[-1]["data"] == {"error_message": runs[0].error_message}
-	assert WRITER_ERROR_MESSAGE in run_events[-1]["data"]["error_message"]
+	assert FAILED_MODEL_CALL_ERROR_MESSAGE in run_events[-1]["data"]["error_message"]
 
 
 # ------------------------------------------------------------------

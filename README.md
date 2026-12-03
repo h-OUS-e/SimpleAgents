@@ -199,8 +199,8 @@ tool-finish  or  tool-error
 ## Add a graph
 
 1. Create `backend/app/graphs/<graph_name>/` with `graph.py`, `state.py`, `nodes.py`, and one folder per agent under `agents/`.
-2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take the settings and a `checkpointer`, read the model and the tool call limit of each agent with `settings.read_agent_settings`, and pass the checkpointer to `compile`, since the server hands every graph the Postgres checkpointer.
-3. Add the graph to `backend/app/graphs/registry.py`.
+2. Have `graph.py` return a `GraphDefinition`, and pass every agent that has a structured output schema to `create_stream_transformers`. Take the settings and a `checkpointer`, read the model and the tool call limit of each agent with `settings.read_agent_settings`, and pass the checkpointer to `compile`. The server hands every graph the Postgres checkpointer, or None when the checkpoints of the graph are off.
+3. Add the graph to `backend/app/graphs/registry.py`, and give it a table `[graphs.<graph_name>]` in `backend/config.toml` with its `checkpoints` setting, described below.
 4. Add a node input file for every node under `backend/scripts/node_inputs/<graph_name>/`, and update it whenever the input of that node changes.
 5. If the graph needs stored data around its runs, create `backend/app/server/adapters/graphs/<graph_name>.py` with a subclass of `GraphAdapter`, and add it to `GRAPH_ADAPTERS` in `backend/app/server/adapters/graphs/registry.py`. Override only what the graph needs. `adapt_graph_input` loads what the graph reads before the run and can refuse the run with `RunRefusedError`, `build_run_context` gives the run its ports, and `adapt_graph_output` saves the rows the app keeps and returns the graph output. `adapt_graph_output` is also called for a cancelled or failed run, with the partial output of the run: what every task streamed before the run ended. The adapter reaches stored data through an interface in `ServerDependencies`, which `backend/app/database/AGENTS.md` describes. A graph without this file gets `GraphAdapter` itself, as the article graph does. `backend/tests/automated/diary_graph_adapter.py` overrides all three.
 
@@ -209,6 +209,17 @@ A graph reaches stored data only through its graph input, its graph output, or a
 The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`. Every run is saved with its graph input and graph output. Read them back with `list_threads(graph_name)` and `list_runs(thread_id)` from `frontend/src/lib/run_history/`, and show the threads with the `ThreadList` component.
 
 A saved run can only show what `build_graph_output` reported, so put in the graph output everything a page needs to show the run again.
+
+The `checkpoints` setting of a graph says what happens to the checkpoints of a thread, and `default_checkpoints` holds the value of every graph that names none. The server applies it when a run ends, however the run ended.
+
+| `checkpoints` | What stays after a run | When LangGraph saves a checkpoint |
+|---|---|---|
+| `"off"` | Nothing. The graph is compiled without a checkpointer, so every run starts from its graph input alone. | Never |
+| `"delete"` | Nothing. The checkpoints of the thread are removed when the run ends. | When the run ends |
+| `"keep_latest"` | The latest state of the thread, which the next run on the thread continues from. | When the run ends |
+| `"keep_all"` | Every checkpoint, until the thread is deleted. | After every step |
+
+Pick `"keep_latest"` for a graph whose next run reads what the last one left in the state, and `"off"` for one that gets everything it needs in its graph input. `docs/adr/0007-checkpoint-policy.md` records what each value leaves in Postgres and why.
 
 ## Add a tool
 
@@ -271,7 +282,10 @@ A port is an interface a graph receives in its run context. It serves the two th
 - An upload is checked by the content type the browser names, not by its bytes. A file link serves the file from the bucket's own address, so an uploaded SVG cannot run scripts on the pages of the app.
 - The image page asks the backend for one file link per image, and a link stops working after `FILE_LINK_SECONDS`. An image already on the page stays, and reloading the page asks for new links.
 - No graph takes a file id in its graph input yet, so nothing checks such ids before a run starts.
-- Checkpoints are deleted only with their thread. LangGraph adds several for every run, and nothing trims them.
+- A graph with `checkpoints = "keep_all"` keeps every checkpoint until its thread is deleted. LangGraph adds about 6 for every run of a node that calls an agent, each holding a copy of the state.
+- Under `"delete"` and `"keep_latest"` LangGraph saves a checkpoint only when a run ends. A server that is killed during a run leaves its thread at the state the run before it ended with.
+- `"keep_latest"` cannot prune a thread whose state uses a LangGraph `DeltaChannel`. The prune fails and is logged, and the thread keeps one more checkpoint after every run. `create_agent` uses none.
+- `PostgresCheckpointer` in `backend/app/database/checkpointer.py` deletes the checkpoints of the agent calls LangGraph's own prune keeps, with SQL on the tables LangGraph owns. Run `backend/tests/automated/database/test_checkpointer.py` after every upgrade of `langgraph-checkpoint-postgres`.
 - On Windows, start uvicorn with `--reload` or with `--loop asyncio:SelectorEventLoop`. Without either, uvicorn picks an event loop on which psycopg cannot open a database connection, and the server stops with an error that says so.
 - With `SIGN_IN=off`, one fixed local user, `LOCAL_USER_ID` in `backend/app/server/sign_in/authenticator.py`, owns every row, and anyone who can reach the backend acts as that user.
 - An access token works until it expires, about an hour after it was issued, even when the person has signed out in the meantime. The backend checks the token's signature and expiry and does not ask Supabase whether the session still exists.
