@@ -4,11 +4,35 @@ A small, reusable structure for building multi-agent systems with LangGraph. Age
 
 The example graph, `article`, plans an outline with one agent that can search the web, writes every section in parallel with a second agent, and joins the sections in a node that calls no model.
 
+## Install Docker and Supabase
+
+The backend keeps threads, runs, checkpoints and files in Postgres and a file bucket. The [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) runs both on your machine, inside [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+On Windows, in PowerShell. Docker Desktop runs on WSL 2, so update WSL first, then restart Windows after the install. The Supabase CLI installs through [Scoop](https://scoop.sh); you can also download `supabase.exe` from the [CLI releases](https://github.com/supabase/cli/releases) instead.
+
+```
+wsl --update
+winget install -e --id Docker.DockerDesktop
+scoop bucket add supabase https://github.com/supabase/scoop-bucket.git
+scoop install supabase
+```
+
+On macOS, with [Homebrew](https://brew.sh):
+
+```
+brew install --cask docker-desktop
+brew install supabase/tap/supabase
+```
+
+Open Docker Desktop once so it finishes its setup.
+
+Without them, the server does not start, so you cannot use the app in the browser. You can still run the tests in [Test it](#test-it), which skip the database tests, and run a single node with [Run one node](#run-one-node), which gives the node fake stored data in memory.
+
 ## Run it
 
 Put your API keys in `backend/.env` (copy `backend/.env.example`). `GOOGLE_API_KEY` is for the model that embeds saved images. The server starts without it and logs a warning, and images are then saved without an embedding, so the Similar action on the image page finds nothing until a key is set. The planner searches through [Tavily](https://tavily.com), so the server refuses to start without `TAVILY_API_KEY`.
 
-The backend keeps its data in Postgres, which runs on your machine through Supabase. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), then start Postgres from the repo root. The first start downloads several Docker images.
+With Docker Desktop running, start Postgres from the repo root. The first start downloads several Docker images.
 
 ```
 supabase start
