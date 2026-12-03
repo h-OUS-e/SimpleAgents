@@ -81,6 +81,8 @@ class RunSettings(SettingsSection):
 	finished_run_retention_seconds: float
 	max_listed_threads: int
 	max_listed_runs: int
+	# Holds how long the timer waits between asking every run trigger for the owners with a run due
+	run_trigger_timer_interval_seconds: float
 
 
 class FileSettings(SettingsSection):

@@ -68,6 +68,7 @@ class Run:
 		server_dependencies: ServerDependencies,
 	) -> None:
 		self.run_id = run_id
+		self.graph_name = graph_definition.graph_name
 		self.owner_id = owner_id
 		self.is_finished = False
 		self._graph_definition = graph_definition
@@ -147,7 +148,7 @@ class Run:
 
 	# Save the run, adapt it, execute the graph, and emit a run event for everything it does
 	async def _execute(self) -> None:
-		graph_name = self._graph_definition.graph_name
+		graph_name = self.graph_name
 
 		try:
 			# Save the run before reporting its start, which also refuses the thread of another user
@@ -157,7 +158,7 @@ class Run:
 			self._is_saved = True
 			self._emit(RunStartData(graph_name=graph_name, thread_id=self._thread_id))
 
-			# Adapt the graph input the frontend sent and build the run context with its ports
+			# Adapt the graph input the run was given and build the run context with its ports
 			graph_input = await self._graph_adapter.adapt_graph_input(
 				self._graph_input,
 				owner_id=self.owner_id,

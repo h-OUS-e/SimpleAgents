@@ -163,6 +163,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/server/runs/` | The run, which executes a graph once, and the run registry, which holds the runs in progress |
 | `backend/app/server/adapters/` | Client events to validated graph input, graph events to server events |
 | `backend/app/server/adapters/graphs/` | The graph adapters, which load stored data into the graph input before a run, build its run context, and save rows from its graph output after it |
+| `backend/app/server/run_triggers/` | The run triggers, which let the server start a run of their graph by itself after a run of another graph ends or when its timer ticks, and the one checker that serves them all |
 | `backend/app/ports/` | The interfaces a graph receives in its run context, such as the file storage |
 | `backend/app/database/` | The pools of database connections, owner transactions, the checkpointer, and the `postgres_` modules that keep the run history and the file library in Postgres |
 | `backend/app/database/tables/` | One module per table, with its row model and its queries |
@@ -206,6 +207,8 @@ tool-finish  or  tool-error
 
 A graph reaches stored data only through its graph input, its graph output, or a port, which "Add a port" below describes. The run history saves the graph input the frontend sent, never the adapted one, and the graph output that `adapt_graph_output` returned.
 
+A graph that starts by itself, with no client event asking for it, also gets a run trigger, which "Add a run trigger" below describes.
+
 The frontend needs no new plumbing: start a run with `run_state_registry.create_run(graph_name, thread_id, graph_input)` and read `run_state.tasks`. Every run is saved with its graph input and graph output. Read them back with `list_threads(graph_name)` and `list_runs(thread_id)` from `frontend/src/lib/run_history/`, and show the threads with the `ThreadList` component.
 
 A saved run can only show what `build_graph_output` reported, so put in the graph output everything a page needs to show the run again.
@@ -247,7 +250,7 @@ npm run generate:events
 
 Every change to the database is a migration, a SQL file in `supabase/migrations/`. `backend/app/database/AGENTS.md` holds the rules a table follows.
 
-1. Create the migration with `supabase migration new <what_the_migration_does>`. Write the table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` trigger, row level security, the owner policy, and the grant to `row_owner`.
+1. Create the migration with `supabase migration new <what_the_migration_does>`. Write the table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` database trigger, row level security, the owner policy, and the grant to `row_owner`.
 2. Apply it with `supabase migration up`.
 3. Create `backend/app/database/tables/<table_name>.py` with a row model that has one field per column, and the query functions the table needs. `files.py` shows both.
 4. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, and while the table lacks row level security or its owner policy.
@@ -266,6 +269,23 @@ A port is an interface a graph receives in its run context. It serves the two th
 6. Test the graph on a fake of the port. `backend/tests/automated/file_note_graph.py` holds a node and a tool that each save a file, and `test_file_library.py` runs both on `FakeFileLibrary`.
 7. Write a fake of the port in `backend/app/ports/fakes/<port_name>.py` that keeps its data in memory, with `load_port`, which builds it from its entry under `"$ports"` in a node input file, and `describe_saved_data`. Add it to `FAKE_PORTS` in `backend/app/ports/fakes/registry.py`, so `scripts.run_node` can give the port to a node. `FakeFileStorage` shows both methods.
 
+## Add a run trigger
+
+A run trigger lets the server start a run of a graph by itself, when no client event asks for one. A chat app, for example, extracts facts in the background once enough new messages have arrived or the oldest has waited long enough, and consolidates them while the person is away.
+
+1. Create `backend/app/server/run_triggers/<graph_name>.py` with a subclass of `RunTrigger`, and add it to `RUN_TRIGGERS` in `backend/app/server/run_triggers/registry.py`. Set `graph_name` to the graph it starts, and `checked_after_graph_name` to the graph whose runs can make a run due, which may be the same graph.
+2. Write `is_run_due`, which answers whether a run is due for one owner. The server calls it after every run of `checked_after_graph_name` ends, in any status, since a cancelled or failed run may still have saved data.
+3. Write `list_due_owner_ids`, which lists every owner for whom a run is due. The server calls it each time its timer ticks, every `run_trigger_timer_interval_seconds` in `backend/config.toml`, which catches a condition that becomes true while no run is ending, such as "the oldest message has waited ten minutes". The query belongs to no owner, so its interface reads it in a backend transaction, which `backend/app/database/AGENTS.md` allows for this use.
+4. Answer both from stored data alone, reached through an interface in `ServerDependencies`, as a graph adapter does. The timer lives in memory, so after a restart only stored data says what is due, and the first tick picks it up.
+5. Give the graph a graph adapter whose `adapt_graph_input` loads what the run needs, since a triggered run starts from an empty graph input. The `graph_input_schema` of the graph must accept an empty graph input.
+6. Test the run trigger on fakes. `backend/tests/automated/test_run_triggers.py` runs `DiaryReviewRunTrigger`, which starts a review of the diary of an owner once they have written enough entries.
+
+A triggered run is an ordinary run. The run registry starts it, the run history saves it, its graph adapter adapts its graph input and graph output, and it counts toward `max_runs_in_progress`. It continues the thread of its graph that the owner used last, which the first triggered run creates, and the server cancels and saves it like any other run when it stops.
+
+A run trigger has at most one run in progress per owner. A run that falls due while one is in progress starts at the next check: after the next run of `checked_after_graph_name` ends, or at the next tick. A run the run registry refuses, such as one past `max_runs_in_progress`, is logged and started at the next check too.
+
+The server refuses to start when a run trigger names a graph it cannot run, when two run triggers start the same graph, or when the graph it starts refuses an empty graph input.
+
 ## Known limits
 
 - LangGraph marks `stream_events(version="v3")` as experimental. Only the three transformers in `streaming/` and `server/adapters/graph_event_adapter.py` depend on it.
@@ -275,6 +295,8 @@ A port is an interface a graph receives in its run context. It serves the two th
 - Kept run events live in memory and are lost when the server restarts, and `finished_run_retention_seconds` in `backend/config.toml` after the run has finished. A saved run shows its graph output, but its streaming cannot be replayed. A cancelled or failed run keeps only what its graph adapter built from the partial output of the run, so a graph without a graph adapter of its own keeps nothing of such a run.
 - A run still in progress when the server stops is saved as cancelled. If the server is killed instead, the run is saved as failed the next time it starts.
 - Run the backend as one instance. Runs live in its memory, and a starting instance fails every run it finds in progress.
+- The timer of the run triggers lives in memory and nothing is queued, so a run that fell due while the server was stopped starts at the first tick after it starts again, `run_trigger_timer_interval_seconds` later. A run trigger can only see a condition that stored data records.
+- A triggered run continues the thread of its graph that the owner used last. When the frontend also starts runs of that graph, that can be a thread the frontend started.
 - The lists of threads and of files return the newest `MAX_LISTED_THREADS` and `MAX_LISTED_FILES` and have no paging.
 - Only PNG and JPEG images are embedded, since those are the image types the embedding model takes through a Gemini API key. A file of any other type is saved but cannot be compared.
 - A similarity is the cosine similarity of two embeddings, and the model gives unrelated images around 70%. Read the order and the gap between results, as `backend/tests/records/261129_similar_image_search/` shows.

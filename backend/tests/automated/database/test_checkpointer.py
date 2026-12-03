@@ -98,6 +98,7 @@ async def execute_run(
 	server_dependencies = ServerDependencies(
 		graph_definitions={ARTICLE_GRAPH_NAME: graph_definition},
 		graph_adapters={ARTICLE_GRAPH_NAME: GraphAdapter()},
+		run_triggers=[],
 		run_history=FakeRunHistory(),
 		file_library=FakeFileLibrary(),
 		checkpointer=await open_checkpointer(database),

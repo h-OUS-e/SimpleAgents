@@ -13,6 +13,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - What a run reports when it ends. `build_graph_output` picks it from the final state.
 - What the graph reaches outside the server. Each of those is a tool.
 - What stored data the graph reads, and what it leaves behind when a run ends.
+- Whether the graph starts by itself, with no client event asking for it. If it does, settle after which graph's runs it is checked and what stored data says a run is due, then give it a run trigger as "Add a run trigger" in `README.md` describes.
 - Whether the next run on a thread reads what the last run left in the state. That picks the `checkpoints` setting of the graph in `backend/config.toml`: `"keep_latest"` when it does, `"off"` when the graph input holds everything a run needs. "Add a graph" in `README.md` describes every value.
 
 ## Build in this order

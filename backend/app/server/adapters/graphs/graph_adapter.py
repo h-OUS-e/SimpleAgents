@@ -36,12 +36,13 @@ class GraphAdapter:
 		run_id: UUID,
 		server_dependencies: ServerDependencies,
 	) -> dict[str, Any]:
-		"""Turn the graph input the frontend sent into the graph input the graph receives.
+		"""Turn the graph input the run was given into the graph input the graph receives.
 
 		Args:
-			graph_input: The graph input the frontend sent, validated against the graph input
-				schema. The run history saves this one, never the adapted one.
-			owner_id: The user who started the run, whose stored data this may read and write.
+			graph_input: The graph input the frontend sent, or the empty graph input of a run
+				a run trigger started, validated against the graph input schema. The run
+				history saves this one, never the adapted one.
+			owner_id: The user the run acts for, whose stored data this may read and write.
 			thread_id: The thread the run continues.
 			run_id: The run being started.
 			server_dependencies: The interfaces of the stored data this may reach.

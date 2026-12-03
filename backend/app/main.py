@@ -21,6 +21,9 @@ from app.graphs.registry import GRAPH_NAMES, build_graph_definition
 from app.server.adapters.graphs.registry import read_graph_adapter
 from app.server.file_routes import file_router
 from app.server.routes import router
+from app.server.run_triggers.registry import RUN_TRIGGERS
+from app.server.run_triggers.run_trigger import RunTrigger
+from app.server.run_triggers.run_trigger_checker import RunTriggerChecker
 from app.server.runs.run_registry import RunRegistry
 from app.server.server_dependencies import ServerDependencies, ServerDependenciesOpener
 from app.server.sign_in.authenticator import LOCAL_USER_ID, Authenticator, LocalUserAuthenticator
@@ -85,6 +88,7 @@ async def open_server_dependencies(
 	] = create_authenticator,
 	graph_definition_builder: GraphDefinitionBuilder = build_graph_definition,
 	graph_names: Sequence[str] = GRAPH_NAMES,
+	run_triggers: Sequence[RunTrigger] = RUN_TRIGGERS,
 ) -> AsyncGenerator[ServerDependencies]:
 	"""Open the database and the file bucket, and build on them what the server needs.
 
@@ -102,6 +106,8 @@ async def open_server_dependencies(
 			settings, which keeps its checkpoints in the given checkpointer, or keeps none
 			when it is None.
 		graph_names: The graphs to build. The settings may override no other graph.
+		run_triggers: The run triggers of the graphs that start by themselves, each of which
+			may name only graphs in `graph_names`.
 
 	Yields:
 		The server dependencies, which stay usable until the database closes.
@@ -142,6 +148,7 @@ async def open_server_dependencies(
 				graph_adapters={
 					graph_name: read_graph_adapter(graph_name) for graph_name in graph_names
 				},
+				run_triggers=run_triggers,
 				run_history=run_history,
 				file_library=file_library,
 				checkpointer=checkpointer,
@@ -161,10 +168,15 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
 	settings: Settings = application.state.settings
 	async with application.state.server_dependencies_opener(settings) as server_dependencies:
 		run_registry = RunRegistry(server_dependencies, settings.runs)
+		run_trigger_checker = RunTriggerChecker(run_registry, server_dependencies, settings.runs)
 		application.state.server_dependencies = server_dependencies
 		application.state.run_registry = run_registry
+		run_trigger_checker.start()
 
 		yield
+
+		# Stop the run triggers first, so a run cancelled below starts no other run
+		await run_trigger_checker.stop()
 
 		# Stop the runs in progress and let each save how it ended, before the database closes
 		await run_registry.cancel_all_runs()

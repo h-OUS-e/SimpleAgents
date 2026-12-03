@@ -1,8 +1,9 @@
-"""Create a test client of a server that keeps everything in memory."""
+"""Create a test client, or the application, of a server that keeps everything in memory."""
 
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
@@ -12,6 +13,7 @@ from app.graphs.graph_definition import GraphDefinition
 from app.main import create_app
 from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.adapters.graphs.registry import read_graph_adapter
+from app.server.run_triggers.run_trigger import RunTrigger
 from app.server.server_dependencies import ServerDependencies
 from app.server.sign_in.authenticator import Authenticator, LocalUserAuthenticator
 from app.server.sign_in.sign_in_settings import SignInSettings
@@ -21,7 +23,7 @@ from tests.automated.fake_file_library import FakeFileLibrary
 from tests.automated.fake_run_history import FakeRunHistory
 
 
-def create_server_client(
+def create_server_application(
 	graph_definitions: Sequence[GraphDefinition],
 	checkpointer: BaseCheckpointSaver,
 	run_history: RunHistory | None = None,
@@ -30,8 +32,9 @@ def create_server_client(
 	settings: Settings = DEFAULT_SETTINGS,
 	graph_adapters: Mapping[str, GraphAdapter] | None = None,
 	server_dependencies_type: type[ServerDependencies] = ServerDependencies,
-) -> TestClient:
-	"""Create a client of a server that runs the given graphs and needs no Postgres or bucket.
+	run_triggers: Sequence[RunTrigger] = (),
+) -> FastAPI:
+	"""Create a server that runs the given graphs and needs no Postgres or bucket.
 
 	Args:
 		graph_definitions: The graphs the server can run.
@@ -45,9 +48,11 @@ def create_server_client(
 			Every other graph gets the one the registry of graph adapters gives it.
 		server_dependencies_type: The class of the server dependencies, which a test
 			subclasses to add the fake of the stored data its graph adapter reaches.
+		run_triggers: The run triggers of the graphs that start by themselves. None when
+			omitted.
 
 	Returns:
-		The client, whose server starts when the client is entered as a context manager.
+		The application, whose server starts when its lifespan is entered.
 	"""
 	authenticator = authenticator or LocalUserAuthenticator()
 	graph_adapters = graph_adapters or {}
@@ -62,6 +67,7 @@ def create_server_client(
 			)
 			for graph_definition in graph_definitions
 		},
+		run_triggers=run_triggers,
 		run_history=run_history or FakeRunHistory(),
 		file_library=file_library or FakeFileLibrary(file_settings=settings.files),
 		checkpointer=checkpointer,
@@ -73,4 +79,29 @@ def create_server_client(
 	async def open_server_dependencies(settings: Settings) -> AsyncGenerator[ServerDependencies]:
 		yield server_dependencies
 
-	return TestClient(create_app(settings, open_server_dependencies))
+	return create_app(settings, open_server_dependencies)
+
+
+# Create a client of a server that runs the given graphs, which starts when the client is entered
+def create_server_client(
+	graph_definitions: Sequence[GraphDefinition],
+	checkpointer: BaseCheckpointSaver,
+	run_history: RunHistory | None = None,
+	file_library: FileLibrary | None = None,
+	authenticator: Authenticator | None = None,
+	settings: Settings = DEFAULT_SETTINGS,
+	graph_adapters: Mapping[str, GraphAdapter] | None = None,
+	server_dependencies_type: type[ServerDependencies] = ServerDependencies,
+) -> TestClient:
+	return TestClient(
+		create_server_application(
+			graph_definitions,
+			checkpointer,
+			run_history,
+			file_library,
+			authenticator,
+			settings,
+			graph_adapters,
+			server_dependencies_type,
+		)
+	)

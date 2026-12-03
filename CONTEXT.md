@@ -90,6 +90,14 @@ _Avoid_: Interrupted output, draft, run snapshot
 To send new guidance to a run in progress, which each agent reads before its next model call.
 _Avoid_: Interrupt, redirect, nudge
 
+**Run trigger**:
+What lets the server start a run of one graph by itself, for an owner whose stored data says a run is due. The server checks it after every run of the graph it names ends, and each time a timer ticks. A Postgres trigger is always written "database trigger".
+_Avoid_: Schedule, job, cron, hook, runner
+
+**Triggered run**:
+A run a run trigger started, which no client event asked for. It starts from an empty graph input on the thread of its graph that the owner used last.
+_Avoid_: Background run, scheduled run, automatic run
+
 **Message**:
 One chat message exchanged with a model. Never used for what travels between frontend and backend.
 _Avoid_: Chat entry, turn

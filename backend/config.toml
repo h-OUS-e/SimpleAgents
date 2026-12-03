@@ -66,6 +66,9 @@ max_listed_threads = 100
 # Return at most this many runs when the frontend lists the runs of a thread, the newest first
 max_listed_runs = 50
 
+# Ask every run trigger this often for the owners who have a run due, which "Add a run trigger" in README.md describes
+run_trigger_timer_interval_seconds = 60
+
 # ------------------------------------------------------------------
 # Files
 # ------------------------------------------------------------------

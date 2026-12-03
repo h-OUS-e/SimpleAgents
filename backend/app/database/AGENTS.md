@@ -11,7 +11,7 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 - Enable row level security and create the owner policy in the migration that creates the table. Copy both from `threads`, and grant `row_owner` only what the backend does to the table.
 - Index `owner_id` and every column a foreign key starts from.
 - Give each value a column of its own type. Use `jsonb` only for data whose shape the backend does not know, such as graph input and graph output.
-- Create the trigger that calls `set_updated_at()` on every table.
+- Create the database trigger that calls `set_updated_at()` on every table. Write "database trigger" in full, since "run trigger" is what starts a run by itself.
 - Delete a row that is no longer wanted. A table that must keep deleted rows adds that column itself.
 
 ## Migrations
@@ -26,7 +26,7 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 - State every column in the row model as one field, and extend `OwnedTableRow`. Read rows with `select *` and `class_row(<RowModel>)`, so a column the row model lacks fails at once.
 - Take `database_connection` as the first argument of a query function, and leave the transaction to the caller. One transaction can then hold several writes that belong together.
 - Write no owner filter in a query. The policies return only the rows of the owner the transaction names.
-- Open a transaction with `Database.open_owner_transaction(owner_id)`. Use `open_backend_transaction()` only for work that belongs to no owner, which today is creating a user, failing the runs a stopped server left, and listing the files that lack an embedding.
+- Open a transaction with `Database.open_owner_transaction(owner_id)`. Use `open_backend_transaction()` only for work that belongs to no owner, which today is creating a user, failing the runs a stopped server left, listing the files that lack an embedding, and listing the owners for whom a run trigger has a run due.
 - Create an id with `create_row_id()` when the backend chooses it. An id the frontend chose arrives as a UUID.
 - Write "database connection" in full. "Connection" alone means the link between a browser tab and the backend.
 
