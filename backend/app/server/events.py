@@ -5,6 +5,7 @@ Rules for adding or changing an event:
 2. Server events use only `start`, `delta`, `finish`, `error`. Client events use a command verb.
 3. Each `type` has exactly one event model, and every model lives in this file.
 4. An existing `type` only gains optional fields in `data`. Any other change is a new `type`.
+5. After any change, run `scripts.export_event_schema`, whose header names the frontend command.
 """
 
 from typing import Annotated, Any, Literal, get_args

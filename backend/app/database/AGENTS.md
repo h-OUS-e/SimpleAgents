@@ -1,6 +1,18 @@
 # Database
 
-Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a table are under "Add a table" in the root `README.md`, and the rules for database tests are in `backend/tests/AGENTS.md`.
+Steps and rules for `supabase/migrations/` and `backend/app/database/`. The rules for database tests are in `backend/tests/AGENTS.md`.
+
+## Add a table
+
+Every change to the database is a migration, a SQL file in `supabase/migrations/`.
+
+1. Pick the table kind, which says who reads and who writes a row. "Table kinds" below describes the three.
+2. Create the migration with `supabase migration new <what_the_migration_does>`. Write an owned table in it as a copy of `threads` in the `core_tables` migration: the four standard columns, the index on `owner_id`, the `set_updated_at` database trigger, row level security, the owner policy, and the grant to `row_owner`. A shared table adds a `<table>_shares` table and one more policy, and a public table leaves out `owner_id` and grants `row_owner` only `select`. "Table kinds" below holds the SQL of each.
+3. Apply it with `supabase migration up`.
+4. Create `backend/app/database/tables/<table_name>.py` with a row model that has one field per column and extends the base row model of the table kind, and the query functions the table needs. `files.py` shows both for an owned table. A `<table>_shares` table gets a module and a row model of its own.
+5. Run `uv run pytest`. The tests in `backend/tests/automated/database/test_table_row.py` fail while the row model and the columns differ, while the row model extends the base of no table kind, and while the table lacks row level security or a policy of its table kind.
+
+To change a table, add a new migration and change the row model with it. `supabase migration up` is also what to run after pulling someone else's migrations. `supabase db reset` rebuilds the local database from the migration files alone and deletes its data.
 
 ## Tables
 
@@ -12,7 +24,7 @@ Rules for `supabase/migrations/` and `backend/app/database/`. The steps to add a
 - Index `owner_id` and every column a foreign key starts from.
 - Give each value a column of its own type. Use `jsonb` only for data whose shape the backend does not know, such as graph input and graph output.
 - Create the database trigger that calls `set_updated_at()` on every table. Write "database trigger" in full, since "run trigger" is what starts a run by itself.
-- Keep anything a row refers to outside Postgres under a key that starts with the owner id, as the bytes of a file are, so deleting the user finds it once the rows are gone. "Delete a user" in the root `README.md` describes it.
+- Keep anything a row refers to outside Postgres under a key that starts with the owner id, as the bytes of a file are, so deleting the user finds it once the rows are gone. "Delete a user" below describes it.
 - Delete a row that is no longer wanted. A table that must keep deleted rows adds that column itself.
 
 ## Table kinds
@@ -119,7 +131,7 @@ Every user reads a row, and only the backend writes it. Sample data a developer 
 - Leave out `owner_id`, its index and `unique (id, owner_id)`. A public row has no owner, and stays when any user is deleted.
 - Grant `row_owner` nothing but `select`. No policy lets a user write, and without the grant Postgres refuses the write with an error.
 - Write the rows in `open_backend_transaction()`, since no owner transaction may.
-- Keep a public row free of anything stored outside Postgres. A public file has no file key yet, as "Known limits" in the root `README.md` says.
+- Keep a public row free of anything stored outside Postgres. A public file has no file key yet, as `docs/known-limits.md` says.
 
 ```sql
 alter table postcard_samples enable row level security;
@@ -151,8 +163,15 @@ grant select on postcard_samples to row_owner;
 
 ## Who reaches the database
 
-- Keep `backend/app/graphs/`, `backend/app/tools/`, `backend/app/middleware/`, `backend/app/ports/`, `backend/app/streaming/`, `backend/app/utils/` and `backend/app/settings.py` free of any import of `app.database` or `app.server`, and `app.database` free of any import of `app.server`. A graph gets stored data in its graph input or through a port, as "Add a port" in the README describes. `uv run lint-imports` fails when one of those packages imports what it must not, using the contracts in `backend/pyproject.toml`.
-- Load the stored data a graph reads before its run, and save the rows the app keeps after it, in the graph adapter of that graph in `backend/app/server/adapters/graphs/`. A graph adapter may import `app.database`, and reaches stored data through an interface in `ServerDependencies`, so its tests run on fakes. "Add a graph" in the README describes it.
+- Keep `backend/app/graphs/`, `backend/app/tools/`, `backend/app/middleware/`, `backend/app/ports/`, `backend/app/streaming/`, `backend/app/utils/` and `backend/app/settings.py` free of any import of `app.database` or `app.server`, and `app.database` free of any import of `app.server`. A graph gets stored data in its graph input or through a port, as `backend/app/ports/AGENTS.md` describes. `uv run lint-imports` fails when one of those packages imports what it must not, using the contracts in `backend/pyproject.toml`.
+- Load the stored data a graph reads before its run, and save the rows the app keeps after it, in the graph adapter of that graph in `backend/app/server/adapters/graphs/`. A graph adapter may import `app.database`, and reaches stored data through an interface in `ServerDependencies`, so its tests run on fakes. `backend/app/graphs/AGENTS.md` describes it.
 - Give the server an interface when it needs stored data: a `Protocol` in `backend/app/database/<name>.py`, its `Postgres<Name>` beside it in `postgres_<name>.py`, and a `Fake<Name>` in `backend/tests/automated/` that keeps the same rules in memory. `RunHistory`, `FileLibrary` and `UserDeleter` are built this way, and every test of the server runs on the fakes.
 - Put an implementation that uses Postgres in a module of its own, named `postgres_<name>.py`. Any other implementation shares the module of its interface, the way `GoogleFileEmbedder` shares `file_embedder.py` with `FileEmbedder`.
 - Keep sign-in in `backend/app/server/sign_in/`, which follows the same two rules. `Authenticator` and `PostgresAuthenticator` are built this way.
+
+## Delete a user
+
+`DELETE /users/me` deletes the user of the request with everything the backend keeps for them, through `UserDeleter`. `PostgresUserDeleter` in `backend/app/database/postgres_user_deleter.py` states the order of the deletion and what a failure partway leaves. What an app keeps for a user goes with them in two ways:
+
+- A table of the app follows "Add a table" above, whose `owner_id` foreign key deletes its rows with the `users` row. A share that names the user goes the same way, through its `shared_with_user_id` foreign key, and the rows of a public table stay. Files go through the file library, which keeps their bytes under the prefix of the owner.
+- Data the app keeps anywhere else is named by a key that starts with the owner id, so it can be found once the rows are gone. Subclass `PostgresUserDeleter`, override `delete_outside_tables` to call `super()` and then delete that data, and create the subclass in `backend/app/server/open_server_dependencies.py`. `test_postgres_user_deleter.py` shows that every row is gone when `delete_outside_tables` is called.

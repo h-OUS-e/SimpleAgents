@@ -1,6 +1,6 @@
 # Storage design
 
-This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It was built in six steps, which are all done. The rules that came out of it now live where they are used: `backend/app/database/AGENTS.md`, "Add a table" and "Add a port" in the README, the add-graph skill, and three records in `docs/adr/`. This file keeps the whole design in one place, with the reasons.
+This is the design agreed on 29 November 2026 for how SimpleAgents keeps data: a Postgres database, file storage, embeddings and sign-in. It was built in six steps, which are all done. The rules that came out of it now live where they are used: `backend/app/database/AGENTS.md`, `backend/app/ports/AGENTS.md`, the add-graph skill, and three records in `docs/adr/`. This file keeps the whole design in one place, with the reasons.
 
 The goal is a baseline that any app built from this repo can extend by following a few rules, whether the app is a wiki, a tool with signed-in users, or something that stores images.
 
@@ -117,7 +117,7 @@ The finished work is shown on the article graph plus the image page. The postcar
 ## Notes for the steps ahead
 
 - The check of file ids in graph input before a run starts is not built, because no graph takes one yet. Build it with the first graph that does, in the function that loads its graph input.
-- `DELETE /users/me` deletes a user through `PostgresUserDeleter`: the checkpoints of the user's threads first, then the `users` row with every row it owns, then the bytes under the `<owner_id>/` prefix. A failure partway leaves the `users` row or bytes only, never a row whose bytes are gone, and a second call finishes the deletion. "Delete a user" in the README holds the rest.
+- `DELETE /users/me` deletes a user through `PostgresUserDeleter`: the checkpoints of the user's threads first, then the `users` row with every row it owns, then the bytes under the `<owner_id>/` prefix. A failure partway leaves the `users` row or bytes only, never a row whose bytes are gone, and a second call finishes the deletion. "Delete a user" in `backend/app/database/AGENTS.md` holds what an app adds.
 - `create_app` takes a `server_dependencies_opener`. `open_server_dependencies` in `backend/app/server/open_server_dependencies.py` opens Postgres for the real server, and `create_client` in the tests yields fakes. Steps 3 to 5 add file storage and sign-in to `ServerDependencies` the same way.
 - The database tests in `test_main.py` start the whole server on the local Postgres with fake models. They fail every run in progress in that database when they start, as any starting server does.
 - "Connection" already means the link between a browser tab and the backend. Code always says "database connection" for a psycopg connection, never "connection" alone.

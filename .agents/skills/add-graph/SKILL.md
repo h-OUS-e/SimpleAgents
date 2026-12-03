@@ -5,7 +5,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 
 # Add a graph
 
-`README.md` lists the files a graph needs under "Add a graph" and the files a tool needs under "Add a tool". The order of work and the design rules here come from the `article` graph, so read `backend/app/graphs/article/` before writing code.
+`backend/app/graphs/AGENTS.md` lists the files a graph needs under "Add a graph", and `backend/app/tools/AGENTS.md` lists the files a tool needs under "Add a tool". The order of work and the design rules here come from the `article` graph, so read `backend/app/graphs/article/` before writing code.
 
 ## Settle with the user first
 
@@ -13,8 +13,8 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - What a run reports when it ends. `build_graph_output` picks it from the final state.
 - What the graph reaches outside the server. Each of those is a tool.
 - What stored data the graph reads, and what it leaves behind when a run ends.
-- Whether the graph starts by itself, with no client event asking for it. If it does, settle after which graph's runs it is checked and what stored data says a run is due, then give it a run trigger as "Add a run trigger" in `README.md` describes.
-- Whether the next run on a thread reads what the last run left in the state. That picks the `checkpoints` setting of the graph in `backend/config.toml`: `"keep_latest"` when it does, `"off"` when the graph input holds everything a run needs. "Add a graph" in `README.md` describes every value.
+- Whether the graph starts by itself, with no client event asking for it. If it does, settle after which graph's runs it is checked and what stored data says a run is due, then give it a run trigger as `backend/app/server/run_triggers/AGENTS.md` describes.
+- Whether the next run on a thread reads what the last run left in the state. That picks the `checkpoints` setting of the graph in `backend/config.toml`: `"keep_latest"` when it does, `"off"` when the graph input holds everything a run needs. "Checkpoint policy" in `backend/app/graphs/AGENTS.md` describes every value.
 
 ## Build in this order
 
@@ -43,8 +43,8 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - Keep what stays the same for an agent in `prompt.md` next to its `agent.py`. Put what changes per task in the human message, which `build_section_request` builds for the writer.
 - Send each parallel task its own input with `Send`. Have the task write under its position into a state field with a reducer, the way `section_texts` works, so the order holds whichever task finishes first.
 - Clear in the first node every state field an earlier run filled, since a thread keeps its state between runs. The planner returns `section_texts: None`, and `merge_section_texts` empties the field on `None`.
-- Reach stored data only through the graph input, the graph output, or a port. The backend saves every run with both, and nothing under `backend/app/graphs/` or `backend/app/tools/` imports `app.database`. A read known before the run starts belongs in the graph input, which `adapt_graph_input` of the graph adapter loads. A row the app keeps from a run is saved by `adapt_graph_output`. Follow step 5 of "Add a graph" in `README.md`.
-- Use a port for a read that depends on what happens during the run, and to save a file. Follow "Add a port" in `README.md`.
+- Reach stored data only through the graph input, the graph output, or a port. The backend saves every run with both, and nothing under `backend/app/graphs/` or `backend/app/tools/` imports `app.database`. A read known before the run starts belongs in the graph input, which `adapt_graph_input` of the graph adapter loads. A row the app keeps from a run is saved by `adapt_graph_output`. Follow step 5 of "Add a graph" in `backend/app/graphs/AGENTS.md`.
+- Use a port for a read that depends on what happens during the run, and to save a file. Follow `backend/app/ports/AGENTS.md`.
 - Carry a file as its file id in the state and in the graph output. A node saves and reads the bytes through `runtime.context.file_storage`, since every checkpoint copies the whole state.
 - Put in the graph output everything a page needs to show the run again, since a saved run keeps nothing else. `build_article_graph_output` reports `section_texts` for that reason. A cancelled or failed run has no graph output of its own, so when a page must show what such a run produced, as a chat app shows an interrupted reply, override `adapt_graph_output` to build one from the partial output of the run.
 - Take every model, the checkpointer, and every tool as optional arguments of `build_<graph_name>_graph_definition`, so an automated test can pass fakes.

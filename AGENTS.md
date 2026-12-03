@@ -58,10 +58,13 @@
 # Repo
 - Frontend is inside frontend/ dir
 - Local server is inside backend/ dir
-- When adding or changing a graph, follow "Add a graph" in README.md.
+- When adding or changing a graph, follow backend/app/graphs/AGENTS.md.
+- When adding or changing a tool, follow backend/app/tools/AGENTS.md.
 - Before adding, conducting, or recording a test, read backend/tests/AGENTS.md.
 - Before adding or changing a table, a migration, or a query, read backend/app/database/AGENTS.md.
-- When a graph needs stored data or files, follow "Add a port" in README.md.
+- When a graph needs stored data or files, follow backend/app/ports/AGENTS.md.
+- When a graph must start by itself, follow backend/app/server/run_triggers/AGENTS.md.
+- Keep README.md to installing and running the repo. Put the steps for changing a folder in the AGENTS.md of that folder, and a limit in docs/known-limits.md.
 
 
 # Grilling sessions
