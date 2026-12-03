@@ -11,8 +11,8 @@ from app.database.database import CHECKPOINT_SCHEMA_NAME, Database
 from app.database.tables.table_row import create_row_id
 from app.graphs.article.graph import ARTICLE_GRAPH_NAME
 from app.graphs.graph_definition import GraphDefinition
+from app.graphs.registry import build_graph_definitions
 from app.graphs.run_context import RunContext
-from app.main import build_graph_definitions
 from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.events import RunEvent
 from app.server.runs.run import Run
@@ -32,6 +32,7 @@ from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_file_library import FakeFileLibrary
 from tests.automated.fake_run_history import FakeRunHistory
+from tests.automated.fake_user_deleter import FakeUserDeleter
 
 # Names the tables in which LangGraph keeps the checkpoints of every thread
 CHECKPOINT_TABLE_NAMES = ("checkpoints", "checkpoint_writes", "checkpoint_blobs")
@@ -95,13 +96,17 @@ async def execute_run(
 	Returns:
 		Every run event of the run.
 	"""
+	run_history = FakeRunHistory()
+	file_library = FakeFileLibrary()
+	checkpointer = await open_checkpointer(database)
 	server_dependencies = ServerDependencies(
 		graph_definitions={ARTICLE_GRAPH_NAME: graph_definition},
 		graph_adapters={ARTICLE_GRAPH_NAME: GraphAdapter()},
 		run_triggers=[],
-		run_history=FakeRunHistory(),
-		file_library=FakeFileLibrary(),
-		checkpointer=await open_checkpointer(database),
+		run_history=run_history,
+		file_library=file_library,
+		checkpointer=checkpointer,
+		user_deleter=FakeUserDeleter(run_history, file_library, checkpointer),
 		authenticator=LocalUserAuthenticator(),
 		sign_in_settings=SignInSettings(is_sign_in_required=False),
 	)

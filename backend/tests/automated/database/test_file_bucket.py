@@ -76,6 +76,29 @@ async def test_creating_a_bucket_that_exists_changes_nothing(file_bucket: FileBu
 	assert await file_bucket.get_file(file_key) == FILE_BYTES
 
 
+async def test_deletes_every_file_under_a_prefix_and_no_other(file_bucket: FileBucket) -> None:
+	file_key_prefix = f"{create_row_id()}/"
+	prefixed_file_keys = [f"{file_key_prefix}{create_row_id()}" for _ in range(3)]
+	other_file_key = create_file_key()
+	for file_key in [*prefixed_file_keys, other_file_key]:
+		await file_bucket.put_file(file_key, FILE_BYTES, "image/png")
+
+	await file_bucket.delete_files_under_prefix(file_key_prefix)
+
+	assert [await file_bucket.get_file(file_key) for file_key in prefixed_file_keys] == [None] * 3
+	assert await file_bucket.get_file(other_file_key) == FILE_BYTES
+
+
+async def test_refuses_to_delete_under_an_empty_prefix(file_bucket: FileBucket) -> None:
+	file_key = create_file_key()
+	await file_bucket.put_file(file_key, FILE_BYTES, "image/png")
+
+	with pytest.raises(ValueError, match="must not be empty"):
+		await file_bucket.delete_files_under_prefix("")
+
+	assert await file_bucket.get_file(file_key) == FILE_BYTES
+
+
 def test_refuses_a_missing_file_bucket_setting(monkeypatch: pytest.MonkeyPatch) -> None:
 	monkeypatch.delenv(FILE_BUCKET_URL_NAME, raising=False)
 

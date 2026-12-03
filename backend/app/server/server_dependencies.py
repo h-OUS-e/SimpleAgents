@@ -8,6 +8,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from app.database.file_library import FileLibrary
 from app.database.run_history import RunHistory
+from app.database.user_deleter import UserDeleter
 from app.graphs.graph_definition import GraphDefinition
 from app.server.adapters.graphs.graph_adapter import GraphAdapter
 from app.server.run_triggers.run_trigger import RunTrigger
@@ -28,6 +29,8 @@ class ServerDependencies:
 	file_library: FileLibrary
 	# Keeps the checkpoints of every graph that has them, so a deleted thread loses them too
 	checkpointer: BaseCheckpointSaver
+	# Deletes a user with everything the backend keeps for them
+	user_deleter: UserDeleter
 	# Names the user each request and each connection acts for
 	authenticator: Authenticator
 	# Tells the frontend whether to sign the user in, and where

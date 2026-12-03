@@ -159,6 +159,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/config.toml` | Every setting that is the same on every machine, with a table per graph |
 | `backend/app/settings.py` | The settings model, and the function that loads and checks a settings file |
 | `backend/app/server/` | Everything no graph may import: the connection endpoint and the HTTP routes for saved threads, runs and files |
+| `backend/app/server/open_server_dependencies.py` | What the server opens when it starts: the database, the file bucket, the checkpointer, and every graph |
 | `backend/app/server/events.py` | Every client event and server event, with the rules for adding one |
 | `backend/app/server/runs/` | The run, which executes a graph once, and the run registry, which holds the runs in progress |
 | `backend/app/server/adapters/` | Client events to validated graph input, graph events to server events |
@@ -169,6 +170,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `backend/app/database/tables/` | One module per table, with its row model and its queries |
 | `backend/app/database/run_history.py` | What is saved about threads and runs, and the interface the server saves through |
 | `backend/app/database/file_library.py` | What is saved about files, and the interface the server reaches them through |
+| `backend/app/database/user_deleter.py` | The interface that deletes a user with everything the backend keeps for them, which `postgres_user_deleter.py` implements |
 | `backend/app/database/file_bucket.py` | The S3 bucket that holds the bytes of files, and the file links it signs |
 | `backend/app/database/file_embedder.py` | The model that turns a file into an embedding, which similar file search compares |
 | `backend/app/server/sign_in/authenticator.py` | The interface that names the user a request acts for, and the one for a backend without sign-in |
@@ -182,6 +184,7 @@ A run belongs to the server, not to the connection. If the connection drops, the
 | `frontend/src/lib/connection/` | The WebSocket connection, with reconnection |
 | `frontend/src/lib/run_state/` | What the page shows for a run, built from server events |
 | `frontend/src/lib/run_history/` | The saved threads and runs, read over the HTTP routes |
+| `frontend/src/lib/users/` | The deletion of the user the backend acts for |
 | `frontend/src/lib/file_library/` | The saved files, and uploads that show at once and send in the background |
 | `frontend/src/lib/sign_in/` | The sign-in of the person, and the access token every request and the connection carry |
 | `frontend/src/lib/tools/` | What each tool returns for the frontend |
@@ -286,6 +289,23 @@ A run trigger has at most one run in progress per owner. A run that falls due wh
 
 The server refuses to start when a run trigger names a graph it cannot run, when two run triggers start the same graph, or when the graph it starts refuses an empty graph input.
 
+## Delete a user
+
+`DELETE /users/me` deletes the user of the request with everything the backend keeps for them, and `delete_user` in `frontend/src/lib/users/` calls it. No route deletes another user. The route cancels the runs of the user, waits for each to save how it ended, and starts none of theirs until the deletion ends. `PostgresUserDeleter` then deletes, in this order:
+
+1. The checkpoints of every thread of the user, found through the threads rows, since the checkpoint tables have no owner column.
+2. The `users` row, which deletes every row the user owns through its `owner_id` foreign key.
+3. The bytes under the `<owner_id>/` prefix in the file bucket, once no row refers to them.
+
+Last, the authenticator forgets the user, so a user who signs in again starts empty with a new `users` row. With `SIGN_IN=off` the `users` row of the local user is created again in the transaction that deletes it, so the server keeps working.
+
+A failure before step 2 leaves the `users` row, and one after it leaves only bytes under the prefix. Calling the route again finishes the deletion either way. Nothing ever leaves a row whose bytes are gone.
+
+What an app keeps for a user goes with them in two ways:
+
+- A table of the app follows "Add a table", whose `owner_id` foreign key deletes its rows with the `users` row. Files go through the file library, which keeps their bytes under the prefix of the owner.
+- Data the app keeps anywhere else is named by a key that starts with the owner id, so it can be found once the rows are gone. Subclass `PostgresUserDeleter`, override `delete_outside_tables` to call `super()` and then delete that data, and create the subclass in `backend/app/server/open_server_dependencies.py`. `test_postgres_user_deleter.py` shows that every row is gone when `delete_outside_tables` is called.
+
 ## Known limits
 
 - LangGraph marks `stream_events(version="v3")` as experimental. Only the three transformers in `streaming/` and `server/adapters/graph_event_adapter.py` depend on it.
@@ -312,4 +332,5 @@ The server refuses to start when a run trigger names a graph it cannot run, when
 - With `SIGN_IN=off`, one fixed local user, `LOCAL_USER_ID` in `backend/app/server/sign_in/authenticator.py`, owns every row, and anyone who can reach the backend acts as that user.
 - An access token works until it expires, about an hour after it was issued, even when the person has signed out in the meantime. The backend checks the token's signature and expiry and does not ask Supabase whether the session still exists.
 - The local Supabase stack limits how many sign-in emails it sends per hour (`auth.rate_limit.email_sent` in the Supabase config), so signing in many times in a row stops working for a while.
-- A user is never deleted. Deleting one would have to remove their rows, the bytes of their files in the bucket, and their checkpoints.
+- Deleting a user keeps their account in Supabase Auth, since deleting it needs Supabase's admin API and a secret key, and the backend holds no shared secret (`docs/adr/0004-plain-postgres-behind-interfaces.md`). The person can sign in again with the same email and starts empty.
+- A file upload that is still sending its bytes while its user is deleted can leave bytes under the prefix of that user. Deleting the user again removes them.

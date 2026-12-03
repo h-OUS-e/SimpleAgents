@@ -77,6 +77,21 @@ async def test_creates_the_user_the_first_time_its_access_token_arrives(
 	assert user is not None
 
 
+async def test_creates_a_forgotten_user_again_on_their_next_request(
+	database: Database, new_user_id: UUID
+) -> None:
+	authenticator = PostgresAuthenticator(database, FakeTokenVerifier({"token": new_user_id}))
+	await authenticator.authenticate("token")
+
+	# Delete the users row as a deleted user loses it, then forget the user
+	await delete_test_user(database, new_user_id)
+	authenticator.forget_user(new_user_id)
+	await authenticator.authenticate("token")
+
+	async with database.open_owner_transaction(new_user_id) as database_connection:
+		assert await get_user(database_connection, new_user_id) is not None
+
+
 async def test_refuses_a_request_without_an_access_token(database: Database) -> None:
 	authenticator = PostgresAuthenticator(database, FakeTokenVerifier({}))
 

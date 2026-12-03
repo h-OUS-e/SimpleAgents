@@ -30,9 +30,14 @@ def build_saved_file(file: FileRow) -> SavedFile:
 	)
 
 
+# Return the prefix every file key of an owner starts with
+def build_owner_file_key_prefix(owner_id: UUID) -> str:
+	return f"{owner_id}/"
+
+
 # Return the file key of a file, which keeps the files of each owner under a prefix of their own
 def build_file_key(owner_id: UUID, file_id: UUID) -> str:
-	return f"{owner_id}/{file_id}"
+	return f"{build_owner_file_key_prefix(owner_id)}{file_id}"
 
 
 class PostgresFileLibrary:

@@ -20,6 +20,11 @@ async def create_user(database_connection: DatabaseConnection, user_id: UUID) ->
 	)
 
 
+# Delete the user with this id, which deletes every row it owns through their owner_id foreign key
+async def delete_user(database_connection: DatabaseConnection, user_id: UUID) -> None:
+	await database_connection.execute("delete from users where id = %s", (user_id,))
+
+
 # Return the user with this id, or None when the transaction may not read such a user
 async def get_user(database_connection: DatabaseConnection, user_id: UUID) -> UserRow | None:
 	async with database_connection.cursor(row_factory=class_row(UserRow)) as cursor:

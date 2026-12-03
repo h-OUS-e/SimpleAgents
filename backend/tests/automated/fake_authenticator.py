@@ -19,6 +19,9 @@ class FakeAuthenticator:
 		# Set when an access token expires here, since every token is valid for an hour otherwise
 		self.expires_at_by_access_token: dict[str, datetime] = {}
 
+		# Holds every user the server asked this authenticator to forget, in order
+		self.forgotten_user_ids: list[UUID] = []
+
 	async def authenticate(self, access_token: str | None) -> AuthenticatedUser:
 		if not access_token:
 			raise AuthenticationError("sign in first, since this request carries no access token")
@@ -31,6 +34,10 @@ class FakeAuthenticator:
 			access_token, datetime.now(UTC) + timedelta(hours=1)
 		)
 		return AuthenticatedUser(user_id=user_id, expires_at=expires_at)
+
+	# Record the user, since this authenticator keeps no users rows to create again
+	def forget_user(self, user_id: UUID) -> None:
+		self.forgotten_user_ids.append(user_id)
 
 
 # Return the header an HTTP request carries its access token in

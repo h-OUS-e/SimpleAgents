@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, statu
 
 from app.database.run_history import RunHistoryError, SavedRun, SavedThread
 from app.server.connection import Connection
+from app.server.runs.run_registry import OwnerRunsRefusedError, RunRegistry
 from app.server.server_dependencies import ServerDependencies
 from app.server.sign_in.authenticator import AuthenticationError
 from app.server.sign_in.sign_in_settings import SignInSettings
@@ -18,6 +19,11 @@ router = APIRouter()
 # Return the server dependencies that were opened when the server started
 def read_server_dependencies(request: Request) -> ServerDependencies:
 	return request.app.state.server_dependencies
+
+
+# Return the run registry that holds the runs of the server
+def read_run_registry(request: Request) -> RunRegistry:
+	return request.app.state.run_registry
 
 
 # Return the settings the server was created with
@@ -47,6 +53,7 @@ async def read_owner_id(request: Request) -> UUID:
 
 OwnerId = Annotated[UUID, Depends(read_owner_id)]
 OpenServerDependencies = Annotated[ServerDependencies, Depends(read_server_dependencies)]
+StartedRunRegistry = Annotated[RunRegistry, Depends(read_run_registry)]
 LoadedSettings = Annotated[Settings, Depends(read_settings)]
 
 
@@ -78,6 +85,32 @@ async def serve_connection(websocket: WebSocket) -> None:
 @router.get("/sign-in")
 async def read_sign_in_settings(server_dependencies: OpenServerDependencies) -> SignInSettings:
 	return server_dependencies.sign_in_settings
+
+
+# Delete the user of the request with everything the backend keeps for them
+@router.delete("/users/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(
+	server_dependencies: OpenServerDependencies,
+	run_registry: StartedRunRegistry,
+	owner_id: OwnerId,
+) -> None:
+	authenticator = server_dependencies.authenticator
+
+	# Cancel the runs of the user and start none until the deletion ends, since runs write rows
+	try:
+		async with run_registry.refuse_owner_runs(owner_id):
+			try:
+				# Create the local user again at once, since a backend without sign-in needs it
+				await server_dependencies.user_deleter.delete_user(
+					owner_id, is_user_created_again=not authenticator.is_sign_in_required
+				)
+			finally:
+				# Forget the user even after a failure, since its users row may already be gone
+				authenticator.forget_user(owner_id)
+	except OwnerRunsRefusedError as owner_runs_refused_error:
+		raise HTTPException(
+			status.HTTP_409_CONFLICT, "the user is already being deleted"
+		) from owner_runs_refused_error
 
 
 # ------------------------------------------------------------------

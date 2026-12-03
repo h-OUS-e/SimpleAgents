@@ -43,6 +43,9 @@ class Authenticator(Protocol):
 		"""
 		...
 
+	# Forget a user whose users row was deleted, so the row is created again before they write
+	def forget_user(self, user_id: UUID) -> None: ...
+
 
 class LocalUserAuthenticator:
 	"""Let every request act for one fixed user, for a backend that runs without sign-in."""
@@ -54,3 +57,7 @@ class LocalUserAuthenticator:
 
 	async def authenticate(self, access_token: str | None) -> AuthenticatedUser:
 		return AuthenticatedUser(user_id=self._user_id, expires_at=None)
+
+	# Forget nothing, since deleting the local user creates its users row again at once
+	def forget_user(self, user_id: UUID) -> None:
+		return None

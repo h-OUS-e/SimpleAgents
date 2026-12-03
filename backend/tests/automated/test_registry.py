@@ -1,11 +1,11 @@
-"""Build the graphs of the server under the checkpoint policy their settings name."""
+"""Build the graphs of the server by name, under the checkpoint policy their settings name."""
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graphs.article.graph import ARTICLE_GRAPH_NAME
 from app.graphs.graph_definition import GraphDefinition
-from app.main import build_graph_definitions
+from app.graphs.registry import build_graph_definitions
 from app.settings import GraphSettings, Settings
 from tests.automated.article_client import (
 	build_fake_article_graph_definition,

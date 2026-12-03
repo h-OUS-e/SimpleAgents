@@ -29,9 +29,14 @@ from tests.automated.fake_authenticator import (
 )
 from tests.automated.fake_chat_model import FakeChatModel
 from tests.automated.fake_run_history import FakeRunHistory
+from tests.automated.fake_user_deleter import FakeUserDeleter
 
 OWNER_ID = UUID(int=201)
 OTHER_OWNER_ID = UUID(int=202)
+
+FILE_ID = str(UUID(int=301))
+OTHER_FILE_ID = str(UUID(int=302))
+IMAGE_BYTES = b"\x89PNG not a real image"
 
 # Names the access token of each of the two users a server with sign-in knows
 ACCESS_TOKEN = "access-token-of-the-owner"
@@ -269,6 +274,113 @@ def test_another_user_cannot_cancel_a_run():
 	assert other_server_event["type"] == "connection-error"
 	assert f"no run with run_id '{RUN_ID}'" in other_server_event["data"]["error_message"]
 	assert server_events[-1]["data"]["run_status"] == "completed"
+
+
+# ------------------------------------------------------------------
+# Deleted users
+# ------------------------------------------------------------------
+
+
+# Run the article graph to its end and upload a file, both as the user of the access token
+def save_run_and_file(
+	client: TestClient, access_token: str, run_id: str, thread_id: str, file_id: str
+) -> None:
+	with client.websocket_connect("/connection") as websocket:
+		authenticate_connection(websocket, access_token)
+		create_run(websocket, run_id=run_id, thread_id=thread_id)
+		receive_run_events(websocket)
+
+	upload_response = client.put(
+		f"/files/{file_id}",
+		content=IMAGE_BYTES,
+		headers={"content-type": "image/png", **build_authorization_header(access_token)},
+	)
+	assert upload_response.status_code == 200
+
+
+# Return the checkpoint LangGraph keeps last for a thread, or None when it keeps none
+def read_latest_checkpoint(client: TestClient, thread_id: str):
+	checkpointer = client.app.state.server_dependencies.checkpointer
+	return checkpointer.get_tuple({"configurable": {"thread_id": thread_id}})
+
+
+def test_deleting_a_user_deletes_their_threads_checkpoints_and_files_and_no_one_elses():
+	owner_headers = build_authorization_header(ACCESS_TOKEN)
+	other_headers = build_authorization_header(OTHER_ACCESS_TOKEN)
+
+	with create_signed_in_client() as client:
+		save_run_and_file(client, ACCESS_TOKEN, RUN_ID, THREAD_ID, FILE_ID)
+		save_run_and_file(
+			client, OTHER_ACCESS_TOKEN, SECOND_RUN_ID, SECOND_THREAD_ID, OTHER_FILE_ID
+		)
+
+		delete_response = client.delete("/users/me", headers=owner_headers)
+		threads = client.get("/threads", headers=owner_headers).json()
+		files = client.get("/files", headers=owner_headers).json()
+		other_threads = client.get("/threads", headers=other_headers).json()
+		other_files = client.get("/files", headers=other_headers).json()
+		latest_checkpoint = read_latest_checkpoint(client, THREAD_ID)
+		other_latest_checkpoint = read_latest_checkpoint(client, SECOND_THREAD_ID)
+		server_dependencies = client.app.state.server_dependencies
+
+	assert delete_response.status_code == 204
+	assert threads == []
+	assert files == []
+	assert latest_checkpoint is None
+	assert [thread["thread_id"] for thread in other_threads] == [SECOND_THREAD_ID]
+	assert [file["file_id"] for file in other_files] == [OTHER_FILE_ID]
+	assert other_latest_checkpoint is not None
+
+	# The user signs in again to an empty backend, so their users row is not kept
+	assert server_dependencies.authenticator.forgotten_user_ids == [OWNER_ID]
+	assert isinstance(server_dependencies.user_deleter, FakeUserDeleter)
+	assert server_dependencies.user_deleter.deleted_users == [(OWNER_ID, False)]
+
+
+def test_deleting_a_user_cancels_their_run_in_progress_and_leaves_the_run_of_another():
+	planner_model = create_planner_model(piece_delay_seconds=0.05)
+	owner_headers = build_authorization_header(ACCESS_TOKEN)
+
+	with create_signed_in_client(planner_model) as client:
+		with (
+			client.websocket_connect("/connection") as websocket,
+			client.websocket_connect("/connection") as other_websocket,
+		):
+			authenticate_connection(websocket, ACCESS_TOKEN)
+			authenticate_connection(other_websocket, OTHER_ACCESS_TOKEN)
+			create_run(websocket)
+			create_run(other_websocket, run_id=SECOND_RUN_ID, thread_id=SECOND_THREAD_ID)
+			while websocket.receive_json()["type"] != "field-start":
+				pass
+
+			# Delete the user while their run is in progress, which the fake refuses to lose
+			delete_response = client.delete("/users/me", headers=owner_headers)
+			server_events = receive_run_events(websocket)
+			other_server_events = receive_run_events(other_websocket)
+
+		threads = client.get("/threads", headers=owner_headers).json()
+
+	assert delete_response.status_code == 204
+	assert server_events[-1]["data"]["run_status"] == "cancelled"
+	assert other_server_events[-1]["data"]["run_status"] == "completed"
+	assert threads == []
+
+
+def test_deleting_the_local_user_keeps_the_server_working(client: TestClient):
+	with client:
+		complete_run(client)
+		delete_response = client.delete("/users/me")
+		threads_after_deletion = client.get("/threads").json()
+
+		# Start a run after the deletion, which the server accepts for the local user
+		complete_run(client, run_id=SECOND_RUN_ID, thread_id=SECOND_THREAD_ID)
+		threads = client.get("/threads").json()
+		user_deleter = client.app.state.server_dependencies.user_deleter
+
+	assert delete_response.status_code == 204
+	assert threads_after_deletion == []
+	assert [thread["thread_id"] for thread in threads] == [SECOND_THREAD_ID]
+	assert user_deleter.deleted_users == [(LOCAL_USER_ID, True)]
 
 
 # ------------------------------------------------------------------

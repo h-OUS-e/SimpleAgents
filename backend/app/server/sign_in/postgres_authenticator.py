@@ -39,3 +39,7 @@ class PostgresAuthenticator:
 			self._known_user_ids.add(user_id)
 
 		return AuthenticatedUser(user_id=user_id, expires_at=verified_token.expires_at)
+
+	# Forget a user whose users row was deleted, so their next request creates it again
+	def forget_user(self, user_id: UUID) -> None:
+		self._known_user_ids.discard(user_id)

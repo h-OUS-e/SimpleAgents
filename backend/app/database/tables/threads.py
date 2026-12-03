@@ -47,6 +47,12 @@ async def list_threads(
 		return await cursor.fetchall()
 
 
+# Return the id of every thread the transaction may read, with no limit
+async def list_thread_ids(database_connection: DatabaseConnection) -> list[UUID]:
+	cursor = await database_connection.execute("select id from threads")
+	return [thread["id"] for thread in await cursor.fetchall()]
+
+
 # Mark the thread as used now, which moves it to the top of the list of threads
 async def touch_thread(database_connection: DatabaseConnection, thread_id: UUID) -> None:
 	await database_connection.execute(

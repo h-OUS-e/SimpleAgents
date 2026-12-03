@@ -14,8 +14,10 @@ from app.database.database import Database
 from app.database.file_bucket import FileBucket
 from app.database.postgres_run_history import BACKEND_STOPPED_ERROR_MESSAGE, PostgresRunHistory
 from app.database.tables.table_row import create_row_id
+from app.database.tables.users import get_user
 from app.graphs.graph_definition import GraphDefinition
-from app.main import create_app, open_server_dependencies
+from app.main import create_app
+from app.server.open_server_dependencies import open_server_dependencies
 from app.server.sign_in.authenticator import LocalUserAuthenticator
 from app.server.sign_in.sign_in_settings import SignInSettings
 from app.settings import Settings
@@ -116,6 +118,43 @@ async def test_a_run_left_in_progress_is_failed_when_the_server_starts(
 
 	assert runs[0]["run_status"] == "failed"
 	assert runs[0]["error_message"] == BACKEND_STOPPED_ERROR_MESSAGE
+
+
+async def test_deleting_the_local_user_deletes_what_it_saved_and_keeps_the_server_working(
+	database: Database, file_bucket: FileBucket, owner_id: UUID, thread_id: UUID
+) -> None:
+	file_id = create_row_id()
+
+	with create_postgres_client(owner_id) as client:
+		complete_run(client, thread_id)
+		upload_response = client.put(
+			f"/files/{file_id}", content=b"rain", headers={"content-type": "image/png"}
+		)
+		delete_response = client.delete("/users/me")
+		threads = client.get("/threads").json()
+		files = client.get("/files").json()
+
+		# Read the checkpoints and the users row the deletion left
+		async with database.open_backend_transaction() as database_connection:
+			cursor = await database_connection.execute(
+				"select count(*) as checkpoint_count from langgraph.checkpoints "
+				"where thread_id = %s",
+				(str(thread_id),),
+			)
+			checkpoints = await cursor.fetchone()
+			user = await get_user(database_connection, owner_id)
+
+		# Run again on the same thread id, which the local user created again can own
+		run_finish_after_deletion = complete_run(client, thread_id)
+
+	assert upload_response.status_code == 200
+	assert delete_response.status_code == 204
+	assert threads == []
+	assert files == []
+	assert checkpoints == {"checkpoint_count": 0}
+	assert await file_bucket.get_file(f"{owner_id}/{file_id}") is None
+	assert user is not None
+	assert run_finish_after_deletion["data"]["run_status"] == "completed"
 
 
 async def test_deleting_a_thread_deletes_its_checkpoints(

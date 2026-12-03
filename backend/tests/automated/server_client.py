@@ -21,6 +21,7 @@ from app.settings import Settings
 from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_file_library import FakeFileLibrary
 from tests.automated.fake_run_history import FakeRunHistory
+from tests.automated.fake_user_deleter import FakeUserDeleter
 
 
 def create_server_application(
@@ -56,6 +57,8 @@ def create_server_application(
 	"""
 	authenticator = authenticator or LocalUserAuthenticator()
 	graph_adapters = graph_adapters or {}
+	run_history = run_history or FakeRunHistory()
+	file_library = file_library or FakeFileLibrary(file_settings=settings.files)
 
 	server_dependencies = server_dependencies_type(
 		graph_definitions={
@@ -68,9 +71,10 @@ def create_server_application(
 			for graph_definition in graph_definitions
 		},
 		run_triggers=run_triggers,
-		run_history=run_history or FakeRunHistory(),
-		file_library=file_library or FakeFileLibrary(file_settings=settings.files),
+		run_history=run_history,
+		file_library=file_library,
 		checkpointer=checkpointer,
+		user_deleter=FakeUserDeleter(run_history, file_library, checkpointer),
 		authenticator=authenticator,
 		sign_in_settings=SignInSettings(is_sign_in_required=authenticator.is_sign_in_required),
 	)
@@ -80,6 +84,13 @@ def create_server_application(
 		yield server_dependencies
 
 	return create_app(settings, open_server_dependencies)
+
+
+# Run the server of an application for the length of the block, on the event loop of the test
+@asynccontextmanager
+async def start_server(application: FastAPI) -> AsyncGenerator[None]:
+	async with application.router.lifespan_context(application):
+		yield
 
 
 # Create a client of a server that runs the given graphs, which starts when the client is entered

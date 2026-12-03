@@ -3,6 +3,7 @@
 import asyncio
 import os
 from dataclasses import dataclass
+from typing import Any
 
 import boto3
 from botocore.config import Config
@@ -31,6 +32,10 @@ class MissingFileBucketSettingError(RuntimeError):
 	"""Report a file bucket setting that the environment does not hold."""
 
 
+class FileBucketError(RuntimeError):
+	"""Report files the file bucket refused to delete."""
+
+
 # Return the value of an environment variable the file bucket needs, refusing a missing one
 def _read_setting(setting_name: str) -> str:
 	setting = os.getenv(setting_name)
@@ -50,6 +55,11 @@ def read_file_bucket_settings() -> FileBucketSettings:
 		access_key_id=_read_setting(FILE_BUCKET_ACCESS_KEY_ID_NAME),
 		secret_access_key=_read_setting(FILE_BUCKET_SECRET_ACCESS_KEY_NAME),
 	)
+
+
+# Name the XML body of a DeleteObjects request, which Supabase Storage reads only when named
+def _set_xml_content_type(params: dict[str, Any], **kwargs: Any) -> None:
+	params["headers"]["Content-Type"] = "application/xml"
 
 
 # Return whether S3 refused a request because the bucket or the object does not exist
@@ -80,6 +90,7 @@ class FileBucket:
 				connect_timeout=connect_timeout_seconds,
 			),
 		)
+		self._s3_client.meta.events.register("before-call.s3.DeleteObjects", _set_xml_content_type)
 
 	# Create the bucket unless it exists, so a new environment needs no manual setup
 	async def create_bucket(self) -> None:
@@ -117,6 +128,43 @@ class FileBucket:
 		await asyncio.to_thread(
 			self._s3_client.delete_object, Bucket=self._bucket_name, Key=file_key
 		)
+
+	async def delete_files_under_prefix(self, file_key_prefix: str) -> None:
+		"""Delete the bytes of every file whose file key starts with a prefix.
+
+		Args:
+			file_key_prefix: The start every deleted file key shares, such as the id of an
+				owner followed by a slash. An empty prefix is refused, since it names every file.
+
+		Raises:
+			ValueError: The prefix is empty.
+			FileBucketError: The bucket refused to delete some of the files.
+		"""
+		if not file_key_prefix:
+			raise ValueError("a file key prefix must not be empty, since it names every file")
+
+		# List and delete one page of file keys at a time until the prefix holds none
+		while True:
+			listed_files = await asyncio.to_thread(
+				self._s3_client.list_objects_v2, Bucket=self._bucket_name, Prefix=file_key_prefix
+			)
+			file_keys = [s3_object["Key"] for s3_object in listed_files.get("Contents", [])]
+			if not file_keys:
+				return
+
+			deleted_files = await asyncio.to_thread(
+				self._s3_client.delete_objects,
+				Bucket=self._bucket_name,
+				Delete={"Objects": [{"Key": file_key} for file_key in file_keys], "Quiet": True},
+			)
+
+			# Stop on a refusal, since listing the same prefix again would return the same files
+			refused_files = deleted_files.get("Errors", [])
+			if refused_files:
+				raise FileBucketError(
+					f"the file bucket refused to delete {len(refused_files)} files under "
+					f"'{file_key_prefix}', the first because: {refused_files[0].get('Message')}"
+				)
 
 	# Return a link that loads the file for the given time, signed without asking the bucket
 	def create_file_link(self, file_key: str, link_seconds: int) -> str:

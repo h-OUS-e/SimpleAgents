@@ -1,7 +1,8 @@
 """Hold the runs in progress and the recently finished runs of the server."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,10 @@ from app.server.server_dependencies import ServerDependencies
 from app.settings import RunSettings
 
 
+class OwnerRunsRefusedError(ValueError):
+	"""Report an owner whose runs the run registry refuses until the work on that owner ends."""
+
+
 class RunRegistry:
 	"""Hold every run that is in progress or was finished recently."""
 
@@ -20,6 +25,9 @@ class RunRegistry:
 		self._run_settings = run_settings
 		self._runs: dict[UUID, Run] = {}
 		self._run_finished_callbacks: list[Callable[[Run], None]] = []
+
+		# Holds every owner whose runs are refused, such as one whose user is being deleted
+		self._refused_owner_ids: set[UUID] = set()
 
 	# Return the run with this id, or None when it never existed or was dropped
 	def get_run(self, run_id: UUID) -> Run | None:
@@ -43,6 +51,12 @@ class RunRegistry:
 		if run_id in self._runs:
 			raise ValueError(f"run_id '{run_id}' is already in use")
 
+		# Refuse a run of an owner whose runs are refused for now
+		if owner_id in self._refused_owner_ids:
+			raise OwnerRunsRefusedError(
+				f"runs of user '{owner_id}' are refused until the work on that user ends"
+			)
+
 		# Refuse a run that would exceed the number of runs allowed in progress
 		max_runs_in_progress = self._run_settings.max_runs_in_progress
 		in_progress_run_count = sum(not run.is_finished for run in self._runs.values())
@@ -63,6 +77,39 @@ class RunRegistry:
 		self._runs[run_id] = run
 		run.start()
 		return run
+
+	@asynccontextmanager
+	async def refuse_owner_runs(self, owner_id: UUID) -> AsyncGenerator[None]:
+		"""Cancel every run of an owner, and refuse new runs of that owner until the block ends.
+
+		Args:
+			owner_id: The owner whose runs are cancelled and refused.
+
+		Yields:
+			Nothing, once every cancelled run has saved how it ended.
+
+		Raises:
+			OwnerRunsRefusedError: The runs of the owner are already refused by another block.
+		"""
+		if owner_id in self._refused_owner_ids:
+			raise OwnerRunsRefusedError(f"runs of user '{owner_id}' are already refused")
+		self._refused_owner_ids.add(owner_id)
+
+		try:
+			# Cancel the runs of the owner in progress and wait for each to save how it ended
+			owner_runs = [
+				run
+				for run in self._runs.values()
+				if run.owner_id == owner_id and not run.is_finished
+			]
+			for run in owner_runs:
+				run.cancel()
+			for run in owner_runs:
+				await run.wait_until_finished()
+
+			yield
+		finally:
+			self._refused_owner_ids.discard(owner_id)
 
 	# Cancel every run still in progress and wait for each to save how it ended
 	async def cancel_all_runs(self) -> None:

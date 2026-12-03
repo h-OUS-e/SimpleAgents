@@ -8,7 +8,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graphs.article.graph import ARTICLE_GRAPH_NAME
 from app.graphs.graph_definition import GraphDefinition
-from app.main import build_graph_definitions
+from app.graphs.registry import build_graph_definitions
 from app.settings import CheckpointPolicy, GraphSettings, Settings
 from tests.automated.article_client import (
 	RUN_ID,

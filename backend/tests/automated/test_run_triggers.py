@@ -1,8 +1,6 @@
 """Start runs of the diary review graph by its run trigger, after diary runs and on the timer."""
 
 import asyncio
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from uuid import UUID
 
 import pytest
@@ -36,7 +34,7 @@ from tests.automated.diary_review_run_trigger import (
 	DiaryReviewRunTrigger,
 )
 from tests.automated.fake_diary import FakeDiary
-from tests.automated.server_client import create_server_application
+from tests.automated.server_client import create_server_application, start_server
 
 OWNER_ID = UUID(int=201)
 OTHER_OWNER_ID = UUID(int=202)
@@ -70,13 +68,6 @@ def create_diary_review_application(
 		server_dependencies_type=DiaryServerDependencies,
 		run_triggers=[DiaryReviewRunTrigger()],
 	)
-
-
-# Run the server of the application for the length of the block, on the loop of the test
-@asynccontextmanager
-async def start_server(application: FastAPI) -> AsyncGenerator[None]:
-	async with application.router.lifespan_context(application):
-		yield
 
 
 # Return the diary of an application whose server has started
