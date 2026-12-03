@@ -78,6 +78,10 @@ _Avoid_: Session, conversation, chat
 A saved copy of the graph state taken after a node finishes.
 _Avoid_: Snapshot, save point
 
+**Partial output**:
+What every task of a run streamed before the run ended: its structured output fields so far and its message text. A graph adapter receives it to save what a cancelled or failed run produced.
+_Avoid_: Interrupted output, draft, run snapshot
+
 **Steer**:
 To send new guidance to a run in progress, which each agent reads before its next model call.
 _Avoid_: Interrupt, redirect, nudge

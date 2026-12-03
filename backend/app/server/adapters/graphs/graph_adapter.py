@@ -6,6 +6,7 @@ from uuid import UUID
 from app.database.file_library import RunFileStorage
 from app.database.run_history import FinishedRunStatus
 from app.graphs.run_context import RunContext
+from app.server.runs.partial_output import PartialOutput
 
 # Import for annotations only, since the server dependencies hold every graph adapter
 if TYPE_CHECKING:
@@ -86,6 +87,7 @@ class GraphAdapter:
 		run_status: FinishedRunStatus,
 		graph_output: dict[str, Any] | None,
 		*,
+		partial_output: PartialOutput,
 		owner_id: UUID,
 		thread_id: UUID,
 		run_id: UUID,
@@ -93,16 +95,26 @@ class GraphAdapter:
 	) -> dict[str, Any] | None:
 		"""Save the rows the app keeps from a finished run, and return its graph output.
 
+		The run calls this once for every run it saved the start of, however the run ended.
+		This default ignores the partial output, so a cancelled or failed run keeps no graph
+		output.
+
 		Args:
-			run_status: How the run ended. Only completed runs reach this so far.
+			run_status: How the run ended.
 			graph_output: What `build_graph_output` picked from the final graph state, or None
 				when the run did not complete.
+			partial_output: What every task streamed before the run ended, which a cancelled
+				or failed run has instead of a graph output. It has no task output when the run
+				ended before its graph executed.
 			owner_id: The user who started the run, whose stored data this may write.
 			thread_id: The thread the run continued.
 			run_id: The run that finished.
 			server_dependencies: The interfaces of the stored data this may reach.
 
 		Returns:
-			The graph output that the run history saves and the run-finish server event reports.
+			The graph output that the run history saves. The run-finish server event of a
+			completed or cancelled run reports it, and the run-error of a failed run does not.
+			An error raised for a cancelled or failed run is logged, and the run is saved
+			without a graph output.
 		"""
 		return graph_output

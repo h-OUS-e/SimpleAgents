@@ -8,6 +8,7 @@ from app.database.file_library import RunFileStorage
 from app.database.run_history import FinishedRunStatus
 from app.graphs.run_context import RunContext
 from app.server.adapters.graphs.graph_adapter import GraphAdapter, RunRefusedError
+from app.server.runs.partial_output import PartialOutput
 from app.server.server_dependencies import ServerDependencies
 from tests.automated.fake_diary import FakeDiary
 
@@ -74,6 +75,7 @@ class DiaryGraphAdapter(GraphAdapter):
 		run_status: FinishedRunStatus,
 		graph_output: dict[str, Any] | None,
 		*,
+		partial_output: PartialOutput,
 		owner_id: UUID,
 		thread_id: UUID,
 		run_id: UUID,

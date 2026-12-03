@@ -20,6 +20,7 @@ from app.server.events import (
 	RunStartData,
 	build_run_event,
 )
+from app.server.runs.partial_output import PartialOutput
 from app.server.server_dependencies import ServerDependencies
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,13 @@ class Run:
 		self._run_history = server_dependencies.run_history
 		self._is_saved = False
 
+		# Hold what every task has streamed, which the graph adapter receives once the run ends
+		self._partial_output = PartialOutput()
+		self._is_graph_output_adapted = False
+
+		# Mark a run that is saving how it ended without completing, which a cancel must not stop
+		self._is_ending = False
+
 		# Hold every steer text sent to the run, which its run context shares once it is built
 		self._steer_texts: list[str] = []
 
@@ -75,7 +83,7 @@ class Run:
 
 	# Stop the graph where it is, ending the run with a cancelled status
 	def cancel(self) -> None:
-		if self._execution is not None and not self.is_finished:
+		if self._execution is not None and not self.is_finished and not self._is_ending:
 			self._execution.cancel()
 
 	# Wait until the run has saved how it ended and emitted its last run event
@@ -149,14 +157,7 @@ class Run:
 
 			# Execute the graph, then let the graph adapter save what the app keeps from it
 			graph_output = await self._execute_graph(graph_input, run_context)
-			graph_output = await self._graph_adapter.adapt_graph_output(
-				"completed",
-				graph_output,
-				owner_id=self.owner_id,
-				thread_id=self._thread_id,
-				run_id=self.run_id,
-				server_dependencies=self._server_dependencies,
-			)
+			graph_output = await self._adapt_graph_output("completed", graph_output)
 
 			# Save how the run ended before reporting it, so the frontend can read the saved run
 			await self._run_history.save_run_finish(
@@ -164,8 +165,8 @@ class Run:
 			)
 			self._emit(RunFinishData(run_status="completed", graph_output=graph_output))
 		except asyncio.CancelledError:
-			await self._save_unfinished_run("cancelled")
-			self._emit(RunFinishData(run_status="cancelled", graph_output=None))
+			graph_output = await self._save_unfinished_run("cancelled")
+			self._emit(RunFinishData(run_status="cancelled", graph_output=graph_output))
 		except RunRefusedError as run_refused_error:
 			# Report the refusal as its graph adapter worded it, since the person should read it
 			error_message = str(run_refused_error)
@@ -198,21 +199,63 @@ class Run:
 		async with graph_event_stream:
 			async for graph_event in graph_event_stream:
 				for run_event_data in graph_event_adapter.adapt(graph_event):
+					self._partial_output.apply(run_event_data)
 					self._emit(run_event_data)
 			final_state = await graph_event_stream.output()
 
 		return graph_definition.build_graph_output(final_state or {})
 
-	# Save a run that did not complete, and only log a failure to save it, since it has ended
+	# Let the graph adapter save what the app keeps from the run, once, and return the graph output
+	async def _adapt_graph_output(
+		self, run_status: FinishedRunStatus, graph_output: dict[str, Any] | None
+	) -> dict[str, Any] | None:
+		self._is_graph_output_adapted = True
+		return await self._graph_adapter.adapt_graph_output(
+			run_status,
+			graph_output,
+			partial_output=self._partial_output,
+			owner_id=self.owner_id,
+			thread_id=self._thread_id,
+			run_id=self.run_id,
+			server_dependencies=self._server_dependencies,
+		)
+
 	async def _save_unfinished_run(
 		self, run_status: FinishedRunStatus, error_message: str | None = None
-	) -> None:
-		if not self._is_saved:
-			return
+	) -> dict[str, Any] | None:
+		"""Adapt and save a run that did not complete, logging any failure, since it has ended.
 
+		Args:
+			run_status: How the run ended, either cancelled or failed.
+			error_message: Why a failed run failed.
+
+		Returns:
+			The graph output the graph adapter returned from the partial output, or None when
+			the run was never saved, the graph adapter already ran, or the graph adapter failed.
+		"""
+		self._is_ending = True
+		if not self._is_saved:
+			return None
+
+		# Let the graph adapter save what the run produced, unless it already ran for this run
+		graph_output = None
+		if not self._is_graph_output_adapted:
+			try:
+				graph_output = await self._adapt_graph_output(run_status, None)
+			except Exception:
+				logger.exception(
+					"graph output of run %s could not be adapted as %s", self.run_id, run_status
+				)
+
+		# Save how the run ended with what the graph adapter returned
 		try:
 			await self._run_history.save_run_finish(
-				self.owner_id, self.run_id, run_status, error_message=error_message
+				self.owner_id,
+				self.run_id,
+				run_status,
+				graph_output=graph_output,
+				error_message=error_message,
 			)
 		except Exception:
 			logger.exception("run %s could not be saved as %s", self.run_id, run_status)
+		return graph_output
