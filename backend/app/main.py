@@ -7,9 +7,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.server.file_routes import file_router
 from app.server.open_server_dependencies import open_server_dependencies
-from app.server.routes import router
+from app.server.routes.file_routes import file_router
+from app.server.routes.routes import router
 from app.server.run_triggers.run_trigger_checker import RunTriggerChecker
 from app.server.runs.run_registry import RunRegistry
 from app.server.server_dependencies import ServerDependenciesOpener

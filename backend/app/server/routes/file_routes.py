@@ -6,8 +6,8 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
 from app.database.file_library import FileLibraryError, SavedFile, SimilarFile
-from app.server.route_dependencies import LoadedSettings, OpenServerDependencies, OwnerId
-from app.server.uploaded_file import read_uploaded_bytes, read_uploaded_content_type
+from app.server.routes.route_dependencies import LoadedSettings, OpenServerDependencies, OwnerId
+from app.server.routes.uploaded_file import read_uploaded_bytes, read_uploaded_content_type
 
 file_router = APIRouter()
 

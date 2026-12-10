@@ -71,7 +71,7 @@
 
 These files state the names developers use to talk about the repo:
 - `backend/app/server/events.py`: client events and server events
-- `backend/app/server/routes.py` and `backend/app/server/file_routes.py`: routes, with the models they return wherever those are defined
+- `backend/app/server/routes/routes.py` and `backend/app/server/routes/file_routes.py`: routes, with the models they return wherever those are defined
 - `backend/app/graphs/graph_definition.py`, `backend/app/graphs/run_context.py`, `backend/app/graphs/<graph_name>/state.py` and `backend/app/ports/<port_name>.py`: what a graph and the server exchange
 - `supabase/migrations/`: tables and columns
 

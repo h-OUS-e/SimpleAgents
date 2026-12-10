@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, status
 
 from app.database.run_history import RunHistoryError, SavedRun, SavedThread
 from app.server.connection import Connection
-from app.server.route_dependencies import OpenServerDependencies, OwnerId, StartedRunRegistry
+from app.server.routes.route_dependencies import OpenServerDependencies, OwnerId, StartedRunRegistry
 from app.server.runs.run_registry import OwnerRunsRefusedError
 from app.server.server_dependencies import ServerDependencies
 from app.server.sign_in.sign_in_settings import SignInSettings

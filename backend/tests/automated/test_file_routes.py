@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app.server.route_dependencies import read_owner_id
+from app.server.routes.route_dependencies import read_owner_id
 from tests.automated.default_settings import DEFAULT_SETTINGS, replace_section_settings
 from tests.automated.fake_file_embedder import FakeFileEmbedder, build_embedding
 from tests.automated.fake_file_library import FAKE_FILE_LINK_PREFIX, FakeFileLibrary
