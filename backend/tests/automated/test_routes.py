@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.server.routes import read_owner_id
+from app.server.route_dependencies import read_owner_id
 from app.server.sign_in.authenticator import LOCAL_USER_ID
 from tests.automated.article_client import (
 	ARTICLE_OUTLINE,

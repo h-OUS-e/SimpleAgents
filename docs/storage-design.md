@@ -57,7 +57,7 @@ Postgres enforces ownership, so a query that forgets to filter by owner still re
 - Run events stay in memory. The database keeps the run row with its status and graph output, so an old run can show its output but cannot replay its streaming.
 - The frontend reads stored data, such as the list of threads, over HTTP routes. The connection stays for runs. `frontend_origins` in `config.toml` names the origins those routes accept.
 - Run ids and thread ids are UUIDs in every event model, so the backend refuses any other text when it validates a client event.
-- `read_owner_id` in `backend/app/server/routes.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
+- `read_owner_id` in `backend/app/server/route_dependencies.py` names the user an HTTP request acts for, by handing the access token of the request to the authenticator.
 
 ## Files and embeddings
 
