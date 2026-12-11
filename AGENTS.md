@@ -1,4 +1,5 @@
 # GENERAL RULES
+
 - Your training data may be older than the libraries this repo uses. Before using a library or API in a way the repo does not already use it, check its current docs or the installed version.
 - Before writing a new component, look for an existing one and reuse it.
 - Prefer established library terms over invented or complicated names unless they conflict with existing repo terminology.
@@ -14,6 +15,7 @@
 # STYLING RULES
 
 ## Banned Styling
+
 - Never use em dashes 
 - Never use emojis in comments
 
@@ -33,6 +35,7 @@
 
 
 ## Code styling
+
 - use snake case for variables, functions, methods of a class, dircetors
 - use Pascal casing for svelte component names and class objects
 - Use tabs for indentation, not spaces. When editing a space-indented file,  convert the whole file to tabs.
@@ -57,6 +60,7 @@
   "scene_description", not "scene".
 
 # Repo
+
 - Frontend is inside frontend/ dir
 - Local server is inside backend/ dir
 - When adding or changing a graph, follow backend/app/graphs/AGENTS.md.
