@@ -24,6 +24,7 @@ class RunRegistry:
 		self._server_dependencies = server_dependencies
 		self._run_settings = run_settings
 		self._runs: dict[UUID, Run] = {}
+		self._run_graph_input_adapted_callbacks: list[Callable[[Run], None]] = []
 		self._run_finished_callbacks: list[Callable[[Run], None]] = []
 
 		# Holds every owner whose runs are refused, such as one whose user is being deleted
@@ -32,6 +33,12 @@ class RunRegistry:
 	# Return the run with this id, or None when it never existed or was dropped
 	def get_run(self, run_id: UUID) -> Run | None:
 		return self._runs.get(run_id)
+
+	# Call this function with every run once it has adapted its graph input
+	def on_run_graph_input_adapted(
+		self, run_graph_input_adapted_callback: Callable[[Run], None]
+	) -> None:
+		self._run_graph_input_adapted_callbacks.append(run_graph_input_adapted_callback)
 
 	# Call this function with every run once it has finished, however it ended
 	def on_run_finished(self, run_finished_callback: Callable[[Run], None]) -> None:
@@ -63,7 +70,7 @@ class RunRegistry:
 		if in_progress_run_count >= max_runs_in_progress:
 			raise ValueError(f"the server already has {max_runs_in_progress} runs in progress")
 
-		# Start the run, and report it and schedule it to be dropped once it has finished
+		# Start the run, report its moments, and schedule it to be dropped once it has finished
 		run = Run(
 			run_id,
 			graph_definition,
@@ -73,6 +80,7 @@ class RunRegistry:
 			owner_id,
 			self._server_dependencies,
 		)
+		run.on_graph_input_adapted(lambda: self._report_run_graph_input_adapted(run))
 		run.on_finished(lambda: self._finish_run(run))
 		self._runs[run_id] = run
 		run.start()
@@ -118,6 +126,11 @@ class RunRegistry:
 			run.cancel()
 		for run in runs:
 			await run.wait_until_finished()
+
+	# Report a run that has adapted its graph input
+	def _report_run_graph_input_adapted(self, run: Run) -> None:
+		for run_graph_input_adapted_callback in tuple(self._run_graph_input_adapted_callbacks):
+			run_graph_input_adapted_callback(run)
 
 	# Schedule the kept run events of a finished run to be dropped, and report the run
 	def _finish_run(self, run: Run) -> None:

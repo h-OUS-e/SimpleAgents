@@ -4,6 +4,8 @@ The graph reads the earlier entries of its thread from its graph input, which on
 adapter fills, and reads a shared file through the file storage its graph adapter builds.
 """
 
+import asyncio
+from dataclasses import dataclass, field
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -36,6 +38,16 @@ class DiaryState(TypedDict, total=False):
 	summary_text: str
 
 
+@dataclass(frozen=True)
+class SummaryHold:
+	"""Keep every summary in progress until a test releases it."""
+
+	# Is set once a summary has reached the hold, so the test knows its run is in progress
+	reached: asyncio.Event = field(default_factory=asyncio.Event)
+	# Is set by the test to let every summary held, and every later one, end
+	released: asyncio.Event = field(default_factory=asyncio.Event)
+
+
 # Summarize the entry, how many entries came before it, and the shared file when one is named
 async def write_summary(state: DiaryState, runtime: Runtime[RunContext]) -> dict[str, Any]:
 	summary_parts = [
@@ -59,9 +71,29 @@ def build_diary_graph_output(final_state: dict[str, Any]) -> dict[str, Any]:
 	return {"summary_text": final_state.get("summary_text")}
 
 
-def build_diary_graph_definition(checkpointer: BaseCheckpointSaver) -> GraphDefinition:
+def build_diary_graph_definition(
+	checkpointer: BaseCheckpointSaver, summary_hold: SummaryHold | None = None
+) -> GraphDefinition:
+	"""Build the diary graph.
+
+	Args:
+		checkpointer: Where the graph keeps the checkpoints of its threads.
+		summary_hold: Keeps every summary in progress until the test releases it. Every
+			summary ends at once when omitted.
+
+	Returns:
+		The graph definition of the diary graph.
+	"""
+
+	# Write the summary, waiting first for the test to release the hold when one is given
+	async def write_held_summary(state: DiaryState, runtime: Runtime[RunContext]) -> dict[str, Any]:
+		if summary_hold is not None:
+			summary_hold.reached.set()
+			await summary_hold.released.wait()
+		return await write_summary(state, runtime)
+
 	graph_builder = StateGraph(DiaryState, context_schema=RunContext)
-	graph_builder.add_node(WRITE_SUMMARY_NODE_NAME, write_summary)
+	graph_builder.add_node(WRITE_SUMMARY_NODE_NAME, write_held_summary)
 	graph_builder.add_edge(START, WRITE_SUMMARY_NODE_NAME)
 	graph_builder.add_edge(WRITE_SUMMARY_NODE_NAME, END)
 

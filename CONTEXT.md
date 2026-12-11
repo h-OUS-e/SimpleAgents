@@ -91,7 +91,7 @@ To send new guidance to a run in progress, which each agent reads before its nex
 _Avoid_: Interrupt, redirect, nudge
 
 **Run trigger**:
-What lets the server start a run of one graph by itself, for an owner whose stored data says a run is due. The server checks it after every run of the graph it names ends, and each time a timer ticks. A Postgres trigger is always written "database trigger".
+What lets the server start a run of one graph by itself, for an owner whose stored data says a run is due. The server checks it at one moment of every run of the graph it names, either once the run has adapted its graph input or once the run ends, and each time a timer ticks. A Postgres trigger is always written "database trigger".
 _Avoid_: Schedule, job, cron, hook, runner
 
 **Triggered run**:

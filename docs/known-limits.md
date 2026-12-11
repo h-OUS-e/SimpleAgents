@@ -24,6 +24,7 @@ What the backend and the frontend do not do yet, or do in a way that can surpris
 ## Run triggers
 
 - The timer of the run triggers lives in memory and nothing is queued, so a run that fell due while the server was stopped starts at the first tick after it starts again, `run_trigger_timer_interval_seconds` later. A run trigger can only see a condition that stored data records.
+- A run cancelled while it adapts its graph input never reaches the moment `"graph_input_adapted"`, even when `adapt_graph_input` had already saved data. A run trigger checked at that moment finds the data at the next run of the graph it names or at the next tick.
 - A triggered run continues the thread of its graph that the owner used last. When the frontend also starts runs of that graph, that can be a thread the frontend started.
 
 ## Checkpoints

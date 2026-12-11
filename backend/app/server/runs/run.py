@@ -93,6 +93,7 @@ class Run:
 		self._run_events: list[RunEvent] = []
 		self._run_event_receivers: set[RunEventReceiver] = set()
 		self._execution: asyncio.Task[None] | None = None
+		self._graph_input_adapted_callbacks: list[Callable[[], None]] = []
 		self._finished_callbacks: list[Callable[[], None]] = []
 
 	# ------------------------------------------------------------------
@@ -116,6 +117,10 @@ class Run:
 	# Add a steer text that each agent reads before its next model call
 	def steer(self, steer_text: str) -> None:
 		self._steer_texts.append(steer_text)
+
+	# Call this function once the run has adapted its graph input, which saved what it was given
+	def on_graph_input_adapted(self, graph_input_adapted_callback: Callable[[], None]) -> None:
+		self._graph_input_adapted_callbacks.append(graph_input_adapted_callback)
 
 	# Call this function once the run has finished
 	def on_finished(self, finished_callback: Callable[[], None]) -> None:
@@ -176,6 +181,10 @@ class Run:
 
 			# Share the steer texts of the run, including those sent before the context was built
 			run_context = replace(run_context, steer_texts=self._steer_texts)
+
+			# Report that the graph input is adapted, which a refused or failed run never reaches
+			for graph_input_adapted_callback in self._graph_input_adapted_callbacks:
+				graph_input_adapted_callback()
 
 			# Execute the graph, then let the graph adapter save what the app keeps from it
 			graph_output = await self._execute_graph(graph_input, run_context)

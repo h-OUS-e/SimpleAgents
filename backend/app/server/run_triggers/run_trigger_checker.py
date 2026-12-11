@@ -1,16 +1,16 @@
-"""Start the runs that run triggers find due, after runs end and each time a timer ticks."""
+"""Start the runs that run triggers find due, when runs are checked and each time a timer ticks."""
 
 import asyncio
 import logging
 from collections.abc import Coroutine, Mapping, Sequence
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 from pydantic import ValidationError
 
 from app.database.tables.table_row import create_row_id
 from app.graphs.graph_definition import GraphDefinition
-from app.server.run_triggers.run_trigger import RunTrigger
+from app.server.run_triggers.run_trigger import RunTrigger, RunTriggerCheckMoment
 from app.server.runs.run import Run
 from app.server.runs.run_registry import RunRegistry
 from app.server.server_dependencies import ServerDependencies
@@ -33,9 +33,11 @@ def check_run_triggers(
 		graph_definitions: Every graph the server can run, keyed by graph name.
 
 	Raises:
-		RunTriggerError: A run trigger names a graph the server cannot run, two run triggers
-			start the same graph, or a started graph refuses an empty graph input.
+		RunTriggerError: A run trigger names a graph the server cannot run or a moment of a
+			run the server never checks, two run triggers start the same graph, or a started
+			graph refuses an empty graph input.
 	"""
+	check_moments = get_args(RunTriggerCheckMoment)
 	started_graph_names: set[str] = set()
 	for run_trigger in run_triggers:
 		run_trigger_name = type(run_trigger).__name__
@@ -47,6 +49,14 @@ def check_run_triggers(
 					f"{run_trigger_name} names the graph '{graph_name}', which the server "
 					f"cannot run. The graphs are: {', '.join(sorted(graph_definitions))}."
 				)
+
+		# Refuse a moment the server never checks, since no run would make it check the run trigger
+		if run_trigger.checked_when not in check_moments:
+			raise RunTriggerError(
+				f"{run_trigger_name} sets checked_when to {run_trigger.checked_when!r}, which "
+				f"is no moment of a run the server checks. The moments are: "
+				f"{', '.join(check_moments)}."
+			)
 
 		# Refuse a second run trigger of the same graph, since a graph has at most one
 		if run_trigger.graph_name in started_graph_names:
@@ -66,11 +76,13 @@ def check_run_triggers(
 
 
 class RunTriggerChecker:
-	"""Check every run trigger after runs end and each time a timer ticks, and start the runs due.
+	"""Check every run trigger at its moment of a run and on each timer tick.
 
 	One checker serves every run trigger. A run trigger has at most one run it started in
-	progress per owner. The timer lives in memory, so a run that falls due while the server is
-	stopped starts at the first tick after the server starts again.
+	progress per owner. A check skipped for an owner whose triggered run is in progress is made
+	once that run has finished, so a run that fell due in the meantime starts right away. The
+	timer lives in memory, so a run that falls due while the server is stopped starts at the
+	first tick after the server starts again.
 	"""
 
 	def __init__(
@@ -88,6 +100,9 @@ class RunTriggerChecker:
 		# Holds the id of each triggered run in progress, keyed by its graph name and owner id
 		self._triggered_run_ids: dict[tuple[str, UUID], UUID] = {}
 
+		# Holds the graph name and owner id of each triggered run a check was skipped for
+		self._skipped_check_run_keys: set[tuple[str, UUID]] = set()
+
 		# Holds the timer and every check in progress, which stopping the server cancels
 		self._timer: asyncio.Task[None] | None = None
 		self._checks: set[asyncio.Task[None]] = set()
@@ -97,8 +112,9 @@ class RunTriggerChecker:
 	# Control
 	# ------------------------------------------------------------------
 
-	# Check run triggers after every run that ends, and start the timer when any run trigger exists
+	# Check run triggers at both moments of every run, and start the timer when one exists
 	def start(self) -> None:
+		self._run_registry.on_run_graph_input_adapted(self._check_after_graph_input_adapted)
 		self._run_registry.on_run_finished(self._check_after_run)
 		if self._run_triggers:
 			self._timer = asyncio.create_task(self._tick(), name="run-trigger-timer")
@@ -118,17 +134,47 @@ class RunTriggerChecker:
 	# Checks
 	# ------------------------------------------------------------------
 
+	# Check the run triggers that wait for the graph input of a run of this graph, for its owner
+	def _check_after_graph_input_adapted(self, run: Run) -> None:
+		self._check_run_triggers(run, "graph_input_adapted")
+
 	# Check the run triggers of the graph of a run that ended, in any status, for its owner
 	def _check_after_run(self, run: Run) -> None:
 		# Forget a triggered run that ended, so its run trigger may start the next one
 		run_key = (run.graph_name, run.owner_id)
+		has_skipped_check = False
 		if self._triggered_run_ids.get(run_key) == run.run_id:
 			del self._triggered_run_ids[run_key]
+			has_skipped_check = run_key in self._skipped_check_run_keys
+			self._skipped_check_run_keys.discard(run_key)
 
+		self._check_run_triggers(run, "run_finished", has_skipped_check=has_skipped_check)
+
+	def _check_run_triggers(
+		self, run: Run, check_moment: RunTriggerCheckMoment, *, has_skipped_check: bool = False
+	) -> None:
+		"""Check every run trigger that this moment of a run concerns, for the owner of the run.
+
+		Args:
+			run: The run that reached the moment.
+			check_moment: The moment of the run, which a run trigger names in `checked_when`.
+			has_skipped_check: Whether the run is a triggered run that a check was skipped for
+				while it was in progress, which makes its own run trigger checked too.
+		"""
 		if self._is_stopped:
 			return
+
 		for run_trigger in self._run_triggers:
-			if run_trigger.checked_after_graph_name == run.graph_name:
+			# Check a run trigger that names the graph of the run and this moment of it
+			is_checked_at_moment = (
+				run_trigger.checked_after_graph_name == run.graph_name
+				and run_trigger.checked_when == check_moment
+			)
+
+			# Check the run trigger that started the run, when a check was skipped during the run
+			is_skipped_check_owed = has_skipped_check and run_trigger.graph_name == run.graph_name
+
+			if is_checked_at_moment or is_skipped_check_owed:
 				self._start_check(self._start_run_if_due(run_trigger, run.owner_id))
 
 	# Run a check in the background, keeping it until it ends so stopping the server can cancel it
@@ -140,6 +186,7 @@ class RunTriggerChecker:
 	# Start a run of the run trigger for one owner when it says a run is due, logging any failure
 	async def _start_run_if_due(self, run_trigger: RunTrigger, owner_id: UUID) -> None:
 		if self._has_triggered_run(run_trigger, owner_id):
+			self._skip_check(run_trigger, owner_id)
 			return
 
 		try:
@@ -177,6 +224,7 @@ class RunTriggerChecker:
 		# Start the run of each owner on its own, so one that fails leaves the others to start
 		for owner_id in due_owner_ids:
 			if self._has_triggered_run(run_trigger, owner_id):
+				self._skip_check(run_trigger, owner_id)
 				continue
 			try:
 				await self._start_triggered_run(run_trigger, owner_id)
@@ -194,6 +242,10 @@ class RunTriggerChecker:
 	# Return whether a run this run trigger started for the owner is still in progress
 	def _has_triggered_run(self, run_trigger: RunTrigger, owner_id: UUID) -> bool:
 		return (run_trigger.graph_name, owner_id) in self._triggered_run_ids
+
+	# Remember a check skipped for a triggered run in progress, which is made once that run finishes
+	def _skip_check(self, run_trigger: RunTrigger, owner_id: UUID) -> None:
+		self._skipped_check_run_keys.add((run_trigger.graph_name, owner_id))
 
 	# Start a run of the run trigger for one owner, which the run registry may refuse
 	async def _start_triggered_run(self, run_trigger: RunTrigger, owner_id: UUID) -> None:

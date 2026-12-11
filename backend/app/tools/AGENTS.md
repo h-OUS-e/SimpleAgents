@@ -11,6 +11,8 @@ Steps for adding a tool, which is a function an agent can call while it works.
 5. Give the tool to its agent together with `tool_error_middleware` and `create_tool_call_limit_middlewares`, and pass every tool of the graph to `create_stream_transformers`.
 6. Set how often the agent may call each of its tools with `max_tool_calls` in its table of `backend/config.toml`, or let it take `default_max_tool_calls`.
 
+Say when to use a tool in the description of the tool itself, not by naming the tool in a system prompt, so a prompt never refers to a tool that is disabled or renamed.
+
 `backend/app/tools/search_web.py` and the planner agent show all six steps. On the frontend, the tool calls of a task are in `task.tool_calls`. `RunActivity` lists them with their captions, and its `tool_artifact` snippet shows what a finished tool call returned.
 
 ## Server events of a tool call
