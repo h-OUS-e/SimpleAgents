@@ -6,6 +6,7 @@ dependencies = [
 	"boto3>=1.44.14",
 	"fastapi>=0.165.0",
 	"google-genai>=3.6.1",
+	"httpx>=0.29.0",
 	"langchain>=1.5.2",
 	"langchain-anthropic>=1.7.13",
 	"langchain-openai>=1.8.5",
@@ -21,7 +22,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-	"httpx>=0.29.0",
 	"import-linter>=2.17",
 	"pytest>=9.2.0",
 	"pytest-asyncio>=1.5.0",

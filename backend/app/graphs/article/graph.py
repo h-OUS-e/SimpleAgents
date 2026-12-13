@@ -6,14 +6,19 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
 
 from app.graphs.article.agents.planner.agent import (
 	PLANNER_AGENT_NAME,
 	ArticleOutline,
 	create_planner_node,
 )
-from app.graphs.article.agents.writer.agent import WRITER_AGENT_NAME, create_writer_node
-from app.graphs.article.nodes import assemble_article, start_section_writers
+from app.graphs.article.agents.writer.agent import (
+	WRITER_AGENT_NAME,
+	WriterInput,
+	create_writer_node,
+)
+from app.graphs.article.nodes.assemble.node import ASSEMBLE_NODE_NAME, assemble_article
 from app.graphs.article.state import ArticleGraphInput, ArticleState
 from app.graphs.graph_definition import GraphDefinition
 from app.graphs.run_context import RunContext
@@ -23,7 +28,26 @@ from app.tools.search_web import create_search_web_tool
 from app.utils.models import load_agent_model
 
 ARTICLE_GRAPH_NAME = "article"
-ASSEMBLE_NODE_NAME = "assemble"
+
+
+# Start one writer task per section of the outline, all in parallel
+def start_section_writers(state: ArticleState) -> list[Send]:
+	outline = state["outline"]
+	section_headings = [section["heading"] for section in outline["sections"]]
+
+	return [
+		Send(
+			WRITER_AGENT_NAME,
+			WriterInput(
+				article_title=outline["title"],
+				section_headings=section_headings,
+				section_index=section_index,
+				section_heading=section["heading"],
+				section_key_points=section["key_points"],
+			),
+		)
+		for section_index, section in enumerate(outline["sections"])
+	]
 
 
 # Report the finished article, its outline, and the text of each section when a run ends

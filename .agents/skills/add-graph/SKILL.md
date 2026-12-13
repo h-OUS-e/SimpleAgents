@@ -28,7 +28,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 |---|---|---|
 | The agent does its work in the same order on every run | Give each part its own node and join the nodes with edges | `planner`, then `writer` |
 | Parts of the work do not depend on each other | Start one task per part with `Send` | `start_section_writers` |
-| A part makes no decision and writes no text | Make it a plain function in `nodes.py` | `assemble_article` |
+| A part makes no decision and writes no text | Make it a plain function in `nodes/<node_name>/node.py` | `assemble_article` |
 | The messages of an agent grow until it loses track | Split the agent and give the new one only the input it needs | `WriterInput` |
 | The agent picks the wrong tool or writes poor tool input | Narrow the tool, or rewrite its docstring | |
 | A tool returns more text than the agent uses | Trim what it returns | `SEARCH_WEB_MAX_EXTRACT_CHARACTERS` |
@@ -41,6 +41,7 @@ description: Order of work and design rules for a graph in backend/app/graphs. U
 - Keep only plain data in the state of a graph whose checkpoints are not off: dicts, lists, strings, numbers, booleans and None. LangGraph logs a warning when a checkpoint holds a custom type, and says a future version will refuse it.
 - Give every agent `steering_middleware`, `model_refusal_middleware` and `context_schema=RunContext`, and have its node pass `context=runtime.context`. Steer texts travel in the run context, so an agent whose node passes none never reads a steer. An agent without `model_refusal_middleware` returns a model refusal as its final answer, and with it the run fails with `ModelRefusalError`. List it last, so a `ModelFallbackMiddleware` listed before it receives the refusal as an error.
 - Keep what stays the same for an agent in `prompt.md` next to its `agent.py`. Put what changes per task in the human message, which `build_section_request` builds for the writer.
+- Keep the question of a node that asks a decision model in `question.toml` next to its `node.py`, in the terms of that model, and validate it when the node is created. Put what changes per run in the decision input.
 - Send each parallel task its own input with `Send`. Have the task write under its position into a state field with a reducer, the way `section_texts` works, so the order holds whichever task finishes first.
 - Clear in the first node every state field an earlier run filled, since a thread keeps its state between runs. The planner returns `section_texts: None`, and `merge_section_texts` empties the field on `None`.
 - Reach stored data only through the graph input, the graph output, or a port. The backend saves every run with both, and nothing under `backend/app/graphs/` or `backend/app/tools/` imports `app.database`. A read known before the run starts belongs in the graph input, which `adapt_graph_input` of the graph adapter loads. A row the app keeps from a run is saved by `adapt_graph_output`. Follow step 5 of "Add a graph" in `backend/app/graphs/AGENTS.md`.

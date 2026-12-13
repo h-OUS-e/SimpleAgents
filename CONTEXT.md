@@ -11,7 +11,7 @@ The compiled set of nodes and edges that carries one multi-agent task from its i
 _Avoid_: Pipeline, workflow, chain
 
 **Node**:
-One step of a graph, either an agent or a plain function.
+One step of a graph, either an agent or a plain function. A plain function may ask a decision model.
 _Avoid_: Step, stage
 
 **Task**:
@@ -21,6 +21,10 @@ _Avoid_: Node run, node instance, job
 **Agent**:
 A node that runs a model with tools, middleware, and an optional structured output schema.
 _Avoid_: Bot, assistant, worker
+
+**Decision model**:
+A model that writes no text and answers one choice question about a text with how probable each option is, such as Jev. It is not a chat model, so no agent runs on one.
+_Avoid_: Classifier, router model
 
 **Graph definition**:
 What the backend needs to run a graph without knowing what it does: the graph, the shape of its input, and what it reports when a run ends.
