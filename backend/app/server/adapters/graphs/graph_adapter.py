@@ -77,7 +77,7 @@ class GraphAdapter:
 
 		Returns:
 			The run context. Its ports may act for another owner than the owner of the run.
-			The run fills `steer_texts` itself.
+			The run fills `steer_texts` and `hold_moments` itself.
 		"""
 		return RunContext(
 			file_storage=RunFileStorage(server_dependencies.file_library, owner_id, run_id)

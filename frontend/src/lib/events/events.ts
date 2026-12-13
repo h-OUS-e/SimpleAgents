@@ -10,7 +10,12 @@
  * via the `definition` "ClientEvent".
  */
 export type ClientEvent =
-	RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent | ConnectionAuthenticateEvent;
+	| RunCreateEvent
+	| RunCancelEvent
+	| RunSteerEvent
+	| RunHoldEvent
+	| RunReplayEvent
+	| ConnectionAuthenticateEvent;
 /**
  * This interface was referenced by `Events`'s JSON-Schema
  * via the `definition` "ServerEvent".
@@ -83,6 +88,15 @@ export interface RunCreateEvent {
 	type: 'run-create';
 	run_id: string;
 	data: RunCreateData;
+}
+/**
+ * This interface was referenced by `Events`'s JSON-Schema
+ * via the `definition` "RunHoldEvent".
+ */
+export interface RunHoldEvent {
+	type: 'run-hold';
+	run_id: string;
+	data: EmptyData;
 }
 /**
  * This interface was referenced by `Events`'s JSON-Schema

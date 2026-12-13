@@ -59,6 +59,12 @@ class RunSteerEvent(EventModel):
 	data: RunSteerData
 
 
+class RunHoldEvent(EventModel):
+	type: Literal["run-hold"] = "run-hold"
+	run_id: UUID
+	data: EmptyData = Field(default_factory=EmptyData)
+
+
 class RunReplayData(EventModel):
 	after_sequence: int
 
@@ -80,7 +86,12 @@ class ConnectionAuthenticateEvent(EventModel):
 
 
 ClientEvent = Annotated[
-	RunCreateEvent | RunCancelEvent | RunSteerEvent | RunReplayEvent | ConnectionAuthenticateEvent,
+	RunCreateEvent
+	| RunCancelEvent
+	| RunSteerEvent
+	| RunHoldEvent
+	| RunReplayEvent
+	| ConnectionAuthenticateEvent,
 	Field(discriminator="type"),
 ]
 client_event_validator: TypeAdapter[ClientEvent] = TypeAdapter(ClientEvent)

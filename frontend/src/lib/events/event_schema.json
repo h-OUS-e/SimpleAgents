@@ -111,6 +111,30 @@
 			"title": "RunCreateEvent",
 			"type": "object"
 		},
+		"RunHoldEvent": {
+			"additionalProperties": false,
+			"properties": {
+				"type": {
+					"const": "run-hold",
+					"default": "run-hold",
+					"type": "string"
+				},
+				"run_id": {
+					"format": "uuid",
+					"type": "string"
+				},
+				"data": {
+					"$ref": "#/definitions/EmptyData"
+				}
+			},
+			"required": [
+				"type",
+				"run_id",
+				"data"
+			],
+			"title": "RunHoldEvent",
+			"type": "object"
+		},
 		"RunReplayData": {
 			"additionalProperties": false,
 			"properties": {
@@ -191,6 +215,7 @@
 					"connection-authenticate": "#/definitions/ConnectionAuthenticateEvent",
 					"run-cancel": "#/definitions/RunCancelEvent",
 					"run-create": "#/definitions/RunCreateEvent",
+					"run-hold": "#/definitions/RunHoldEvent",
 					"run-replay": "#/definitions/RunReplayEvent",
 					"run-steer": "#/definitions/RunSteerEvent"
 				},
@@ -205,6 +230,9 @@
 				},
 				{
 					"$ref": "#/definitions/RunSteerEvent"
+				},
+				{
+					"$ref": "#/definitions/RunHoldEvent"
 				},
 				{
 					"$ref": "#/definitions/RunReplayEvent"

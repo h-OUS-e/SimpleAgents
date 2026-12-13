@@ -19,6 +19,7 @@ from app.server.events import (
 	EventModel,
 	RunCancelEvent,
 	RunCreateEvent,
+	RunHoldEvent,
 	RunReplayEvent,
 	RunSteerEvent,
 	client_event_validator,
@@ -140,6 +141,8 @@ class Connection:
 			run.cancel()
 		elif isinstance(client_event, RunSteerEvent):
 			run.steer(client_event.data.steer_text)
+		elif isinstance(client_event, RunHoldEvent):
+			run.hold()
 		elif isinstance(client_event, RunReplayEvent):
 			self._follow_run(run, client_event.data.after_sequence)
 

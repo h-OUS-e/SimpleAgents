@@ -161,7 +161,7 @@ def test_refuses_port_data_for_a_port_without_a_fake(tmp_path: Path):
 
 
 def test_every_port_of_the_run_context_has_a_fake():
-	port_names = {field.name for field in fields(RunContext)} - {"steer_texts"}
+	port_names = {field.name for field in fields(RunContext)} - {"steer_texts", "hold_moments"}
 
 	assert port_names == set(FAKE_PORTS)
 

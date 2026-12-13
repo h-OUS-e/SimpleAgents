@@ -547,6 +547,10 @@ def test_a_model_refusal_by_a_writer_ends_the_run_after_the_text_it_streamed():
 			{"type": "run-steer", "run_id": UNKNOWN_RUN_ID, "data": {"steer_text": "faster"}},
 			f"no run with run_id '{UNKNOWN_RUN_ID}'",
 		),
+		(
+			{"type": "run-hold", "run_id": UNKNOWN_RUN_ID, "data": {}},
+			f"no run with run_id '{UNKNOWN_RUN_ID}'",
+		),
 	],
 )
 def test_a_client_event_the_server_cannot_act_on_gets_a_connection_error(

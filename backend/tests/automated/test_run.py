@@ -1,5 +1,6 @@
-"""Run the article graph under each checkpoint policy on checkpointers kept in memory."""
+"""Run the article graph under each checkpoint policy, and hold a run of a graph that waits."""
 
+import time
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -23,6 +24,11 @@ from tests.automated.article_client import (
 from tests.automated.default_settings import DEFAULT_SETTINGS
 from tests.automated.fake_chat_model import FailingChatModel, FakeChatModel
 from tests.automated.fake_checkpointer import FakeCheckpointer
+from tests.automated.hold_wait_graph import (
+	HOLD_WAIT_GRAPH_NAME,
+	WAIT_FOR_HOLD_NODE_NAME,
+	build_hold_wait_graph_definition,
+)
 from tests.automated.server_client import create_server_client
 
 # ------------------------------------------------------------------
@@ -164,6 +170,46 @@ def test_a_run_whose_checkpoints_cannot_be_pruned_still_completes():
 		run_events = complete_run(client)
 
 	assert run_events[-1]["data"]["run_status"] == "completed"
+
+
+# ------------------------------------------------------------------
+# Holds
+# ------------------------------------------------------------------
+
+
+def test_a_hold_reaches_the_run_context_of_a_run_in_progress():
+	checkpointer = InMemorySaver()
+	hold_wait_graph_definition = build_hold_wait_graph_definition(checkpointer)
+
+	with create_server_client([hold_wait_graph_definition], checkpointer) as client:
+		with client.websocket_connect("/connection") as websocket:
+			websocket.send_json(
+				{
+					"type": "run-create",
+					"run_id": RUN_ID,
+					"data": {
+						"graph_name": HOLD_WAIT_GRAPH_NAME,
+						"thread_id": THREAD_ID,
+						"graph_input": {"max_wait_seconds": 5},
+					},
+				}
+			)
+
+			# Hold the run only once its node waits, which is after its run context was built
+			node_start = websocket.receive_json()
+			while node_start["type"] != "node-start":
+				node_start = websocket.receive_json()
+			earliest_hold_moment = time.monotonic()
+			websocket.send_json({"type": "run-hold", "run_id": RUN_ID, "data": {}})
+			run_events = receive_run_events(websocket)
+			latest_hold_moment = time.monotonic()
+
+	# The node read the one hold, recorded at the moment the server received it
+	assert node_start["data"]["node_name"] == WAIT_FOR_HOLD_NODE_NAME
+	assert run_events[-1]["data"]["run_status"] == "completed"
+	hold_moments = run_events[-1]["data"]["graph_output"]["hold_moments"]
+	assert len(hold_moments) == 1
+	assert earliest_hold_moment <= hold_moments[0] <= latest_hold_moment
 
 
 # ------------------------------------------------------------------

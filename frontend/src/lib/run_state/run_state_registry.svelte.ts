@@ -53,6 +53,12 @@ export class RunStateRegistry {
 		this.#connection.send({ type: 'run-steer', run_id, data: { steer_text } });
 	}
 
+	// Hold a run that waits, unless the connection is closed, since a hold that arrives late is worthless
+	hold_run(run_id: string): void {
+		if (this.#connection.status !== 'open') return;
+		this.#connection.send({ type: 'run-hold', run_id, data: {} });
+	}
+
 	// Apply a server event to its run, or keep its message when it reports a connection error
 	#route_server_event(server_event: ServerEvent): void {
 		if (server_event.type === 'connection-error') {

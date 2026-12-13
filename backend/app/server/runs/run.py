@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -90,6 +91,9 @@ class Run:
 		# Hold every steer text sent to the run, which its run context shares once it is built
 		self._steer_texts: list[str] = []
 
+		# Hold the moment of every hold of the run, which its run context shares once it is built
+		self._hold_moments: list[float] = []
+
 		self._run_events: list[RunEvent] = []
 		self._run_event_receivers: set[RunEventReceiver] = set()
 		self._execution: asyncio.Task[None] | None = None
@@ -117,6 +121,10 @@ class Run:
 	# Add a steer text that each agent reads before its next model call
 	def steer(self, steer_text: str) -> None:
 		self._steer_texts.append(steer_text)
+
+	# Record a hold at this moment, which keeps a node that waits for the user typing waiting
+	def hold(self) -> None:
+		self._hold_moments.append(time.monotonic())
 
 	# Call this function once the run has adapted its graph input, which saved what it was given
 	def on_graph_input_adapted(self, graph_input_adapted_callback: Callable[[], None]) -> None:
@@ -179,8 +187,10 @@ class Run:
 				server_dependencies=self._server_dependencies,
 			)
 
-			# Share the steer texts of the run, including those sent before the context was built
-			run_context = replace(run_context, steer_texts=self._steer_texts)
+			# Share the steer texts and the holds of the run, including those sent before now
+			run_context = replace(
+				run_context, steer_texts=self._steer_texts, hold_moments=self._hold_moments
+			)
 
 			# Report that the graph input is adapted, which a refused or failed run never reaches
 			for graph_input_adapted_callback in self._graph_input_adapted_callbacks:

@@ -23,6 +23,7 @@ What the backend and the frontend do not do yet, or do in a way that can surpris
 
 - Kept run events live in memory and are lost when the server restarts, and `finished_run_retention_seconds` in `backend/config.toml` after the run has finished. A saved run shows its graph output, but its streaming cannot be replayed. A cancelled or failed run keeps only what its graph adapter built from the partial output of the run, so a graph without a graph adapter of its own keeps nothing of such a run.
 - A run still in progress when the server stops is saved as cancelled. If the server is killed instead, the run is saved as failed the next time it starts.
+- A hold counts from the moment the server receives it, so `hold_run` in `frontend/src/lib/run_state/run_state_registry.svelte.ts` drops a hold while the connection is closed. No node reads `hold_moments` yet, so a `run-hold` changes nothing in the article graph.
 - Run the backend as one instance. Runs live in its memory, and a starting instance fails every run it finds in progress.
 - The lists of threads and of files return the newest `MAX_LISTED_THREADS` and `MAX_LISTED_FILES` and have no paging.
 
