@@ -77,6 +77,7 @@ These files state the names developers use to talk about the repo:
 - `backend/app/server/events.py`: client events and server events
 - `backend/app/server/routes/routes.py` and `backend/app/server/routes/file_routes.py`: routes, with the models they return wherever those are defined
 - `backend/app/graphs/graph_definition.py`, `backend/app/graphs/run_context.py`, `backend/app/graphs/<graph_name>/state.py` and `backend/app/ports/<port_name>.py`: what a graph and the server exchange
+- `backend/app/server/run_triggers/run_trigger.py`: what a run trigger names and answers for the server
 - `supabase/migrations/`: tables and columns
 
 After changing one, end the reply with a "Contract changes" list: one bullet for every name added, renamed, moved, removed or given another type, with its file. A name is a class, a function, a field, a route, an event type, a table or a column.
